@@ -144,7 +144,8 @@ static int text(Screen*s,int x,int y,int f,u32 color,const char*t){
         const struct glyph*g=glyph(s,f,*t++);
         for(int j=0;j<g->h;j++)for(int i=0;i<g->w;i++){
             int p=j*g->w+i;
-            int a=(bits[g->off+(p>>2)]>>((p&3)*2))&3;
+            int a=s->font?(bits[g->off+(p>>2)]>>((p&3)*2))&3:
+                3*((bits[g->off+(p>>3)]>>(p&7))&1);
             int xx=x+i+g->dx,yy=y+j+g->dy;
             if(a&&(unsigned)xx<W&&(unsigned)yy<H&&(!s->clipped||(xx>=STRIP_X&&yy>=STRIP_Y&&yy<STRIP_Y+STRIP_H))){
                 u8*dst=pos(s,xx,yy);
@@ -548,18 +549,38 @@ static void readings(Screen*s,int row,int level,const Sample*q){
     value(str,PM,q->coarse);right(s,x+76,y+106,ink,str);
     text(s,x,y+80,0,CONSOLE_MUTED,"PM1");text(s,x,y+106,0,CONSOLE_MUTED,"PM10");
 }
-static void wifi_icon(Screen*s,int x,int y,u32 c){
+// Byte 16 identifies radio state, never the active SSID or signal strength.
+enum WifiState { UNKNOWN, OFFLINE, SETUP, PENDING, CONNECTED };
+static enum WifiState wifi_state(const Screen*s){
+    if(s->preview||!s->clock_valid||s->stale)return UNKNOWN;
+    switch(s->wifi){
+        case 0:return OFFLINE;
+        case 3:case 4:return SETUP;
+        case 1:case 5:return PENDING;
+        case 2:case 6:return CONNECTED;
+        default:return UNKNOWN;
+    }
+}
+static u32 wifi_color(enum WifiState state){
+    if(state==CONNECTED)return 0x69f7b7;
+    if(state==SETUP||state==PENDING)return 0xffdc79;
+    return CONSOLE_MUTED;
+}
+static void wifi_icon(Screen*s,int x,int y){
+    enum WifiState state=wifi_state(s);
+    u32 c=wifi_color(state);
     disk(s,x,y,2,c);
     for(int r=7;r<=13;r+=6)for(int dx=-r*3/4;dx<=r*3/4;dx++){
         int dy=r;while(dy*dy+dx*dx>r*r)dy--;
         rect(s,x+dx,y-dy-1,1,2,c);
     }
+    if(state==OFFLINE)for(int i=-9;i<=9;i++)rect(s,x+i,y-8+i,2,2,0xff586d);
 }
 static void header(Screen*s){
     u32 bg=0x121231,ink=CONSOLE_INK,muted=CONSOLE_MUTED;
     rect(s,0,0,W,43,bg);
     rect(s,0,42,W,1,0x514887);
-    wifi_icon(s,28,30,(s->wifi==2||s->wifi==6)?0x69f7b7:CONSOLE_ACCENT);text(s,49,27,0,ink,"Wi-Fi");
+    wifi_icon(s,28,30);text(s,49,27,0,ink,"Wi-Fi");
     if(s->history){
         pill(s,165,4,142,36,0x332a60);
         center(s,236,27,0,ink,"Back to live");
@@ -593,14 +614,35 @@ static void menu(Screen*s){
         return;
     }
     pill(s,106,108,588,258,bg);
-    text(s,132,147,1,ink,"Wi-Fi and clock");
-    const char*status=(s->wifi==2||s->wifi==6)?"Radio connected":"Radio offline";
-    text(s,132,185,0,accent,s->preview?"Simulated sensor readings":status);
-    text(s,132,217,0,ink,s->clock_valid?"Time received from the meter":"Waiting for time");
-    pill(s,132,293,150,48,0x332a60);center(s,207,323,0,ink,"Close");
-    if(!s->preview){
+    enum WifiState state=wifi_state(s);
+    const char*status=state==CONNECTED?"Connected":state==OFFLINE?"Disconnected":
+        state==SETUP?"Setup mode":state==PENDING?"Awaiting confirmation":"Status unknown";
+    text(s,132,147,1,ink,s->popup==1?"Wi-Fi and clock":"Wi-Fi setup");
+    right(s,664,145,wifi_color(state),s->preview?"Preview":status);
+    rect(s,132,161,535,1,0x514887);
+#ifdef WIFI_TARGET
+    text(s,132,192,0,CONSOLE_MUTED,s->popup==2?"Try to connect to":"Target network");
+    right(s,664,192,ink,WIFI_TARGET);
+#else
+    text(s,132,192,0,CONSOLE_MUTED,"Choose the network on your phone.");
+#endif
+    if(s->popup==1){
+        text(s,132,224,0,CONSOLE_MUTED,"Meter clock");
+        char t[10];
+        if(s->clock_valid)hm(t,s->clock%86400,0);
+        right(s,664,224,ink,s->clock_valid&&!s->stale?t:"--:--");
+        text(s,132,266,0,CONSOLE_MUTED,"Active network and signal strength unavailable.");
+    }else if(s->popup==2){
+        text(s,132,228,0,ink,"Join this network on your phone first.");
+        text(s,132,258,0,ink,"In the LIFAair app tap + and enter the Wi-Fi password.");
+    }else{
+        text(s,132,228,0,ink,s->pair?"Requesting setup...":"Setup requested. Continue in the LIFAair app.");
+        text(s,132,258,0,CONSOLE_MUTED,"Check your router to verify which network the meter joined.");
+    }
+    pill(s,132,293,150,48,0x332a60);center(s,207,323,0,ink,s->popup==2?"Cancel":"Close");
+    if(!s->preview&&s->popup!=3){
         pill(s,337,293,330,48,0x332a60);
-        center(s,502,323,0,accent,s->popup==2?"Confirm pairing":s->popup==3?"Request sent":"Pair original Wi-Fi module");
+        center(s,502,323,0,accent,s->popup==2?"Start Wi-Fi setup":"Set up with phone");
     }
 }
 static void right_panels(Screen*s){
@@ -658,8 +700,8 @@ void gesture(Screen*s,int event,int x,int y){
         }
         s->popup=0;
     }else if(s->popup){
-        if(y<108||y>366||x<106||x>694||(y>=290&&x<=288))s->popup=0;
-        else if(!s->preview&&y>=290&&x>=337&&s->popup!=3){
+        if(y<108||y>366||x<106||x>694||(y>=293&&y<341&&x>=132&&x<282))s->popup=0;
+        else if(!s->preview&&y>=293&&y<341&&x>=337&&x<667&&s->popup!=3){
             if(s->popup==2){s->pair=1;s->popup=3;}else s->popup=2;
         }
     }else if(y<43){

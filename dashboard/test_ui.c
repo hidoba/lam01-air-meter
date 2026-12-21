@@ -106,6 +106,9 @@ static void demo(void){
     }
     for(int i=0;i<31;i++)advance_motion(&s,8);
     draw(&s);save("dashboard/build/pixel-demo.bmp");
+    tap(26,22);draw(&s);save("dashboard/build/wifi-status.bmp");
+    tap(480,316);draw(&s);save("dashboard/build/wifi-setup.bmp");
+    tap(217,318);
     draw_power(&s,0,256);save("dashboard/build/boot-demo.bmp");
     draw_power(&s,1,256);save("dashboard/build/shutdown-demo.bmp");
 }
@@ -135,6 +138,19 @@ int main(int argc,char**argv){
     tap(26,22);assert(s.popup==1);
     tap(480,316);assert(!s.pair&&s.popup==2);
     tap(217,318);assert(!s.pair&&!s.popup);
+    tap(26,22);tap(480,316);tap(670,319);assert(s.popup==2&&!s.pair);
+    tap(480,316);assert(s.popup==3&&s.pair);
+    s.pair=0;tap(480,316);assert(!s.pair);
+    tap(217,318);assert(!s.popup);
+    s.preview=1;tap(26,22);tap(480,316);assert(s.popup==1&&!s.pair);
+    tap(217,318);s.preview=0;
+    s.clock_valid=1;
+    for(int state=0;state<16;state++){
+        s.wifi=state;draw(&s);
+        assert((pixel(28,30)==0x69f7b7)==(state==2||state==6));
+    }
+    s.wifi=2;s.stale=1;draw(&s);assert(pixel(28,30)!=0x69f7b7);
+    s.stale=s.wifi=s.clock_valid=0;
     for(unsigned i=0;i<CAP;i++){
         Sample q={stamp(2026,12,21,0,0,0)+i,{15+i%3,810+i%25,4},11,22};
         if(i==28200)q.v[GAS]=305;

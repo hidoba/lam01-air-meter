@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 source re/env.sh
-bash dashboard/build_arm.sh
+bash dashboard/build_arm.sh "$@"
 case "${1:-}" in
     --personal)
         python3 dashboard/artwork.py --personal

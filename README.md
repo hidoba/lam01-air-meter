@@ -6,7 +6,7 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
-- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and factory pairing.
+- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and phone setup.
 - Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 scales to the highest visible sample with about 12.5% headroom rounded up. [Example with PM2.5 between 8 and 10](dashboard/assets/pm-scale.png).
 - Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
 - The [automatic backlight](RE.md#automatic-backlight) follows the original light sensor in single steps. Missing status replies show dashes and turn the dot beside the clock red.
@@ -43,6 +43,10 @@ The build produces `dashboard/build/AIR-METER-gd25q64c.bin` for the display and 
 The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The code has passed offline tests and still needs hardware verification.
 
 ## Wi-Fi updates and time
+
+On the meter, open **Wi-Fi → Set up with phone**. Join the intended network on your phone, tap **+** in the LIFAair app and enter the Wi-Fi password there. **Start Wi-Fi setup** sends the original setup request to the radio. This follows the [LA500 manual](https://manuals.plus/m/905f77c0b7772cd9513897d87f0834e1e28743cd467077f4dbae1c61674f5013.pdf#page=7). Availability of the original app and service still needs a live test.
+
+The personal build optionally reads the `ssid` field of `.private/network.json` for the target label. Only the name is embedded. The radio receives no credentials from this button. Default builds omit the label. The dashboard reads the connection state from the STM32. A green icon indicates the radio's connected state, a slash indicates disconnection, amber indicates setup or pending confirmation and gray indicates unknown status. The packets do not identify the active network, signal strength or last successful clock sync.
 
 The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).
 

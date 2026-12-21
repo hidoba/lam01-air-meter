@@ -20,10 +20,17 @@ with (out/'font.h').open('w') as f:
     print('#define FONT_BYTES',len(bitmap),file=f)
     print('#define FONT_GLYPHS',len(glyphs),file=f)
     print('static const signed char sine_lut[]={'+','.join(str(round(127*sin(i*tau/256))) for i in range(256))+'};',file=f)
-    fallback=[(off,x,y,w,h,adv) for off,x,y,w,h,adv in glyphs[:74]]
-    end=glyphs[74][0]
+    # Keep only a monochrome emergency font inside the compressed application.
+    # The normal artwork resource still carries all three antialiased sizes.
+    fallback=[]
+    mono=bytearray()
+    for off,x,y,w,h,adv in glyphs[:74]:
+        fallback.append((len(mono),x,y,w,h,adv))
+        for start in range(0,w*h,8):
+            mono.append(sum(((bitmap[off+p//4]>>(2*(p%4)+1))&1)<<(p-start)
+                            for p in range(start,min(w*h,start+8))))
     print('static const unsigned char fallback_bits[]={',file=f)
-    for i in range(0,end,30):print(','.join(map(str,bitmap[i:min(i+30,end)]))+',',file=f)
+    for i in range(0,len(mono),30):print(','.join(map(str,mono[i:i+30]))+',',file=f)
     print('};\nstatic const struct glyph fallback_glyphs[]={',file=f)
     for r in fallback:print('{'+','.join(map(str,r))+'},',file=f)
     print('};',file=f)
