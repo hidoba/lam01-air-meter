@@ -231,10 +231,10 @@ static void hm(char*p,u32 t,int seconds){
 #define RIGHT 794
 
 /* The four entries in each palette follow Good, Medium, Bad and Missing. */
-static const u32 line_colors[]={0x7df7c1,0xffdc79,0xff7aab,0x9393bc};
-static const u32 digits[]={0x99ffce,0xffe096,0xffa0c2,0xa6a6cd};
-static const u32 panel_colors[]={0x103946,0x3c304a,0x44244e,0x211c42};
-static const u32 borders[]={0x2d6872,0x73566d,0x894080,0x42436c};
+static const u32 line_colors[]={0x69f7b7,0xffdc79,0xff586d,0x9393bc};
+static const u32 digits[]={0x84ffc4,0xffe096,0xff7c82,0xa6a6cd};
+static const u32 panel_colors[]={0x0c3941,0x3c304a,0x441b35,0x211c42};
+static const u32 borders[]={0x246870,0x73566d,0x9b3c58,0x42436c};
 static const int lower[]={5,800,5}, upper[]={15,1500,10};
 static const int bottom[]={0,400,0}, motion_max[]={55,1600,15};
 static const char *const names[]={"PM2.5","CO\3","HCHO"};
@@ -298,7 +298,7 @@ static void prepare_tiles(Screen*s,int row,int level){
                 // A small pixel planet even if the artwork file is unavailable.
                 int dx=x-48,dy=y-20,r2=dx*dx+dy*dy;
                 if(r2<=24*24&&!(y==15&&x<37)&&!(y==22&&x>48))
-                    rgb=mix(base,0x88ffce,r2<=22*22?fade:fade/2);
+                    rgb=mix(base,0x76ffc4,r2<=22*22?fade:fade/2);
             }else if(row==CO2){
                 // Layered ridges behind the moving mesh.
                 int crest=27+wave(5*x)/16+wave(13*x)/32;
@@ -559,7 +559,7 @@ static void header(Screen*s){
     u32 bg=0x121231,ink=CONSOLE_INK,muted=CONSOLE_MUTED;
     rect(s,0,0,W,43,bg);
     rect(s,0,42,W,1,0x514887);
-    wifi_icon(s,28,30,(s->wifi==2||s->wifi==6)?0x7df7c1:CONSOLE_ACCENT);text(s,49,27,0,ink,"Wi-Fi");
+    wifi_icon(s,28,30,(s->wifi==2||s->wifi==6)?0x69f7b7:CONSOLE_ACCENT);text(s,49,27,0,ink,"Wi-Fi");
     if(s->history){
         pill(s,165,4,142,36,0x332a60);
         center(s,236,27,0,ink,"Back to live");
@@ -583,7 +583,7 @@ static void header(Screen*s){
     for(int i=0;i<4;i++)rect(s,765+i,19+i,8-2*i,1,ink);
 }
 static void menu(Screen*s){
-    u32 bg=0x1c173f,ink=CONSOLE_INK,accent=0x7df7c1;
+    u32 bg=0x1c173f,ink=CONSOLE_INK,accent=0x69f7b7;
     if(s->popup==4){
         pill(s,689,44,100,211,bg);
         for(int i=0;i<5;i++){

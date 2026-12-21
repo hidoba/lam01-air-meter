@@ -58,16 +58,16 @@ static void check_scale_and_motion(int preview){
         assert(changed[0]&&changed[1]&&changed[2]);
     }
     s.history=1;s.end=61;draw(&s);
-    assert(pixel(54,175-80*118/90)==0xff7aab);
+    assert(pixel(54,175-80*118/90)==0xff586d);
     s.history=0;s.end=62;
     Sample zero={43201,{0,950,10},0,3};
     add(&s,zero);draw(&s);
-    assert(pixel(485,175)==0x7df7c1);
+    assert(pixel(485,175)==0x69f7b7);
     for(int i=0;i<61;i++)add(&s,zero);
     draw(&s);
-    assert(pixel(485,175)==0x7df7c1);
+    assert(pixel(485,175)==0x69f7b7);
     const int ppm[]={800,801,1499,1500};
-    const unsigned color[]={0x7df7c1,0xffdc79,0xffdc79,0xff7aab};
+    const unsigned color[]={0x69f7b7,0xffdc79,0xffdc79,0xff586d};
     for(int i=0;i<4;i++){
         zero.v[CO2]=ppm[i];add(&s,zero);draw(&s);
         assert(pixel(485,319-(ppm[i]-400)*118/1200)==color[i]);
