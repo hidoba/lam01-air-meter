@@ -16,6 +16,63 @@ static void save(const char*name){
     assert(fwrite(s.bmp,1,sizeof(s.bmp),f)==sizeof(s.bmp));
     assert(fclose(f)==0);
 }
+static unsigned pixel(int x,int y){
+    const u8*p=s.bmp+HEADER+3*((H-1-y)*W+x);
+    return p[0]|(p[1]<<8)|(p[2]<<16);
+}
+static void check_scale_and_motion(int preview){
+    s.window=0;
+    for(unsigned i=0;i<=61;i++){
+        Sample q={11*3600+59*60-1+i,{i?8+(i/4)%3:80,760+i*3,3+i/7},3,12};
+        if(i==61)q.v[PM]=10;
+        add(&s,q);
+    }
+    for(int i=0;i<30;i++)advance_motion(&s,5);
+    draw(&s);
+    // The earlier spike of 80 is outside the visible minute. Peak 10 -> 0..12.
+    assert(pixel(485,175-10*118/12)==0xffdc79);
+    for(int x=54;x<=485;x++){
+        assert(pixel(x,175)==0x7373aa);
+        assert(pixel(x,319)==0x7373aa);
+        assert(pixel(x,445)==0x7373aa);
+    }
+    // The PM planet survives both a loaded sky and the procedural fallback.
+    unsigned planet=s.tiles[PM][20][48],sky=s.tiles[PM][20][82];
+    assert(((planet>>8)&255)>((sky>>8)&255)+40);
+    int shades=0;
+    for(int y=1;y<46;y++)
+        shades+=s.tiles[CO2][y][74]!=s.tiles[CO2][y-1][74];
+    assert(shades>=3);
+    if(preview)save(s.mural?"dashboard/build/pm-scale.bmp":"dashboard/build/pm-fallback.bmp");
+    const u8*strip=draw_strip(&s);
+    advance_motion(&s,40);
+    draw_motion(&s);
+    for(int row=0;row<3;row++){
+        int changed[3]={0};
+        for(int y=4;y<134;y++){
+            int j=144*row+y;
+            const u8*before=strip+HEADER+3*((STRIP_H-1-j)*STRIP_W);
+            const u8*after=s.bmp+HEADER+3*((H-1-STRIP_Y-j)*W+STRIP_X);
+            if(memcmp(before,after,3*STRIP_W))changed[y/46]++;
+        }
+        assert(changed[0]&&changed[1]&&changed[2]);
+    }
+    s.history=1;s.end=61;draw(&s);
+    assert(pixel(54,175-80*118/90)==0xff7aab);
+    s.history=0;s.end=62;
+    Sample zero={43201,{0,950,10},0,3};
+    add(&s,zero);draw(&s);
+    assert(pixel(485,175)==0x7df7c1);
+    for(int i=0;i<61;i++)add(&s,zero);
+    draw(&s);
+    assert(pixel(485,175)==0x7df7c1);
+    const int ppm[]={800,801,1499,1500};
+    const unsigned color[]={0x7df7c1,0xffdc79,0xffdc79,0xff7aab};
+    for(int i=0;i<4;i++){
+        zero.v[CO2]=ppm[i];add(&s,zero);draw(&s);
+        assert(pixel(485,319-(ppm[i]-400)*118/1200)==color[i]);
+    }
+}
 static u8 *load(const char*file){
     FILE *f=fopen(file,"rb");assert(f);
     assert(fseek(f,0,SEEK_END)==0);
@@ -30,7 +87,7 @@ static u8 *load(const char*file){
 static void demo(void){
     static const int key[][3]={
         {8,760,3},{13,831,4},{8,630,3},{22,580,3},{7,607,4},{24,770,7},
-        {51,914,4},{15,835,6},{7,647,4},{6,779,3},{5,1090,2},{6,1450,3},
+        {51,914,4},{15,835,6},{7,647,4},{6,779,3},{5,1090,2},{6,1570,3},
         {4,1210,3},{4,796,2},{5,566,2},{5,635,2},{14,793,3},{21,909,4},
         {11,1020,7},{7,910,5},{4,948,12},
     };
@@ -69,7 +126,9 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    u8 *assets=argc>1?load(argv[1]):NULL;
+    u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
+    init(&s);if(assets)artwork_attach(&s,assets);
+    check_scale_and_motion(argc>2);
     init(&s);if(assets)artwork_attach(&s,assets);
     draw(&s);
     assert(!memcmp(s.bmp,"BM",2));

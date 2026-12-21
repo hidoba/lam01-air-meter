@@ -11,7 +11,7 @@ typedef struct {
     u8 *art;
     u32 art_size;
     unsigned startup, shutdown, finishing, poll_ticks;
-    int partial,dirty;
+    int partial,dirty,backlight,activity;
 } Window;
 typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
 /* Reuse the retired purifier layout table. Only the old d958 accessor pointed here. */
@@ -24,6 +24,30 @@ static void *alloc(u32 n){return ((void *(*)(u32))0x59c4u)(n);}
 static void release(void *p,u32 n){((void(*)(void*,u32))0x59f4u)(p,n);}
 static void command(int cmd,int a,int b){((void(*)(int,int,int))0xbe84u)(cmd,a,b);}
 static void poll(void){command(1,0,0);}
+/* The factory MATRIX_KEY driver samples the front light sensor in its own
+ * timer. Its request 0 is a signed distance from its cached level (1).
+ * A distance of -1 is valid. The two factory curves both have even targets.
+ * Keep the last commanded step because PWM readback can round by one. */
+static void ambient(Window*w){
+    int (*light)(int,int)=(int(*)(int,int))0xed58u;
+    int cached=light(1,0);
+    if((unsigned)cached>15)return;
+    int delta=light(0,0);
+    if(delta < -15 || delta > 10)return;
+    int target=cached+delta;
+    if((unsigned)target>10 || (target&1))return;
+    int level=w->backlight;
+    if(level<0){
+        level=(*(int(*volatile*)(void))0xe1f0005cu)();
+        if((unsigned)level>15)return;
+    }
+    if(level!=target){
+        level+=level<target?1:-1;
+        if((*(int(*volatile*)(int))0xe1f00058u)(level)!=0)return;
+    }
+    w->backlight=level;
+    if(level!=cached)light(4,level);
+}
 static int receive_old(const u8 *p,u32 n){return ((int(*)(const u8*,u32))0xc270u)(p,n);}
 /* Called by the original DAP-independent UART thread. No allocation, no GUI calls. */
 __attribute__((used)) int receive(const u8 *p,u32 n){
@@ -121,9 +145,8 @@ static void tick(Window*w){
         }
     }
 request:
-    if(s->pair){command(5,1,0);s->pair=0;}
-    else if(!s->stale && s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
-        command(2,1,15); // same activity message as a stock screen touch
+    if(!s->stale && s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
+        w->activity=1;
     poll();
 
 }
@@ -137,7 +160,7 @@ __attribute__((used)) int scene(Msg*m){
         w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
         w->art=0;w->art_size=0;
         w->startup=START_TICKS;w->shutdown=0;w->finishing=0;w->poll_ticks=0;
-        w->partial=1;w->dirty=0;
+        w->partial=1;w->dirty=0;w->backlight=-1;w->activity=0;
         w->screen.clock_fixed=1;
         load_art(w);
         TWO(0x74,win,w);
@@ -185,8 +208,14 @@ __attribute__((used)) int scene(Msg*m){
                 return 0;
             }
             w->poll_ticks+=FRAME_TICKS;
+            // The stock UART worker has one shared post-send read flag.
+            // Send control traffic halfway between status polls.
+            if(w->poll_ticks==STATUS_TICKS/2){
+                if(s->pair){command(5,1,0);s->pair=0;}
+                else if(w->activity){command(2,1,15);w->activity=0;}
+            }
             int sampled=w->poll_ticks>=STATUS_TICKS;
-            if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);}
+            if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);ambient(w);}
             if(w->startup){
                 w->startup=w->startup>FRAME_TICKS?w->startup-FRAME_TICKS:0;
                 if(w->startup>=START_TICKS-25||!w->startup)render(w,1);

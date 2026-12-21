@@ -20,7 +20,11 @@ class Melis:
     u.mem_map(0x200000,0x600000)
     u.mem_map(0xe1700000,0x1000)
     u.mem_map(0xe1800000,0x50000)
-    u.mem_map(0xe1f00000,0x1000)
+    for base,size,name in [(0xe1f00000,0x30000,'mod/desktop.mod.0'),
+                           (0xe0a00000,0x5000,'ramdisk/drv/key.drv.0'),
+                           (0xe0300000,0x20000,'drv/display.drv.0')]:
+        u.mem_map(base,size)
+        u.mem_write(base,(OUT/'root'/name).read_bytes())
     orange=(OUT/'root/mod/orange.mod.0').read_bytes()
     u.mem_write(0xe1800000,orange)
     u.mem_write(0x38a78,struct.pack('<I',0x102000))
@@ -42,6 +46,39 @@ class Melis:
             cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
         u.hook_add(uni.UC_HOOK_CODE,trap,begin=addr,end=addr)
     def gui(off,cb):intercept(self.word(0xe1800000+off),cb)
+    # Execute the original MATRIX_KEY and DISPLAY ioctls, including the
+    # desktop wrappers. Supply filtered input, an active LCD and mock PWM.
+    self.key_ok=True
+    self.levels=[]
+    self.key_queries=[]
+    self.light=0xe0a03ea0
+    u.mem_write(self.light,struct.pack('<III',0,50,1))
+    u.mem_write(0xe031a84a,b'\x01')
+    u.mem_write(0xe031a8a4,struct.pack('<I',0x10000))
+    u.mem_write(0xe031a874,struct.pack('<I',0x106000))
+    u.mem_write(0x106004,struct.pack('<HH',1100,1500)) # initial level 4
+    def ioctl(cpu,pc,length,_):
+        handle,cmd,sub,arg=[cpu.reg_read(reg) for reg in
+            (UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3)]
+        if pc==0x20c70:
+            assert handle==0x17 and cmd==0x1e and sub in (0,1,4)
+            self.key_queries.append(sub)
+            cpu.reg_write(UC_ARM_REG_PC,0xe0a00ca0)
+        else:
+            assert handle==0x18 and cmd in (10,0x142,0x143)
+            if cmd==10:
+                cpu.reg_write(UC_ARM_REG_R0,1)
+                cpu.reg_write(UC_ARM_REG_PC,cpu.reg_read(UC_ARM_REG_LR))
+                return
+            if cmd==0x142:self.levels.append(self.word(arg))
+            cpu.reg_write(UC_ARM_REG_PC,0xe030020c)
+    for pc in (0x20c70,0xe1f163b0):
+        u.hook_add(uni.UC_HOOK_CODE,ioctl,begin=pc,end=pc)
+    def display_open(ptr,*_):
+        assert bytes(u.mem_read(ptr,16))==b'b:\\DISP\\DISPLAY\0'
+        return 0x18
+    intercept(0xe1f16310,display_open)
+    intercept(0xe1f1631c,lambda *_:0)
     def alloc(size,*_):
         if size==12:return 0x103000
         if size==40:return 0x103100
@@ -107,6 +144,9 @@ class Melis:
     self.art_cursor=0
     self.art_open=False
     def fopen(ptr, *_):
+        key_path=b'b:\\INPUT\\MATRIX_KEY\0'
+        if bytes(u.mem_read(ptr,len(key_path)))==key_path:
+            return 0x17 if self.key_ok else 0
         assert bytes(u.mem_read(ptr,len(art_path)))==art_path
         assert not self.art_open
         self.art_open=True
@@ -127,6 +167,7 @@ class Melis:
         self.art_cursor+=len(data)
         return len(data)
     def fclose(handle,*_):
+        if handle==0x17:return 0
         assert self.art_open and handle==0x102004
         self.art_open=False
         return 0
@@ -190,13 +231,17 @@ def test(extended,assets):
     poll=bytes.fromhex('55 aa 01 44 bb')
     assert arm.sent==[poll]
     for _ in range(5):arm.msg(0x13,0x13)
+    assert not arm.key_queries
     arm.check_splash(assets)
     arm.save('emulated-startup.bmp')
     # Finish the boot hold and align the timer to the first status poll.
     for _ in range(15):arm.msg(0x13,0x13)
+    assert arm.levels==[5] and arm.word(arm.light)==5
+    assert arm.word(0x106004)==(1500<<16)+1000
     # Clear the initialization read before the controlled sample sequence.
     arm.u.mem_write(0x200008,b'\0'*20)
     arm.sent.clear()
+    activity=bytes.fromhex('55 aa 02 01 0f 44 bb')
     for i in range(3):
         m.u.mem_write(R+0x724,struct.pack('<H',15+i))
         m.u.mem_write(R+0x36,struct.pack('<H',32-i))
@@ -209,9 +254,13 @@ def test(extended,assets):
         for _ in range(21):
             if arm.word(0x200008)>=i+1:break
             arm.msg(0x13,0x13)
+            if i==1 and _==9:assert arm.sent==[poll,activity]
         assert arm.word(0x200008)==i+1
+        if i==0:assert arm.sent==[poll]
     assert arm.word(0x200008)==3
-    assert arm.sent.count(bytes.fromhex('55 aa 02 01 0f 44 bb'))==1
+    assert arm.levels==[5,6,7,8]
+    arm.u.mem_write(arm.light+4,struct.pack('<I',201))
+    assert arm.sent.count(activity)==1
     before=arm.strips
     arm.msg(0x13,0x13)
     assert arm.strips==before+1
@@ -230,9 +279,40 @@ def test(extended,assets):
     arm.tap(460,318)
     arm.tap(460,318)
     for _ in range(20):arm.msg(0x13,0x13)
+    assert arm.levels==[5,6,7,8,7] and arm.word(arm.light)==7
+    assert arm.word(0x106004)==(1500<<16)+800
     assert bytes.fromhex('55 aa 05 01 44 bb') in arm.sent
     arm.tap(201,318)
+    # Missing reply: the first dash appears on all three rows immediately.
+    def pixel(x,y):
+        offset=54+3*((479-y)*800+x)
+        return int.from_bytes(arm.presented[offset:offset+3],'little')
+    assert pixel(550,21)==0xff7c72
+    assert all(pixel(528,130+144*r)==0xa6a6cd for r in range(3))
+    arm.key_ok=False
+    arm.rx(pkt)
+    for _ in range(20):arm.msg(0x13,0x13)
+    assert pixel(550,21)==0x75d7a3
+    assert all(pixel(528,130+144*r)!=0xa6a6cd for r in range(3))
+    assert arm.levels==[5,6,7,8,7]
+    arm.key_ok=True
+    for _ in range(20):arm.msg(0x13,0x13)
+    assert arm.levels[-1]==6
+    # Factory default curve. A -1 delta from 3 to 2 is a valid final step.
+    # Continue with no UART traffic, then check the other driver profile.
+    arm.tap(34,22)
+    for light,profile,expected in [(201,1,5),(201,1,4),(201,1,3),(201,1,2),
+                                   (201,1,2),(200,1,3),(200,1,4),(200,0,3)]:
+        arm.u.mem_write(arm.light+4,struct.pack('<II',light,profile))
+        prev,n=arm.levels[-1],len(arm.levels)
+        for _ in range(20):arm.msg(0x13,0x13)
+        assert len(arm.levels)==n+(prev!=expected)
+        assert arm.word(arm.light)==arm.levels[-1]==expected
+    arm.tap(201,318)
     arm.msg(0x2130,1)
+    queries=len(arm.key_queries)
+    for _ in range(20):arm.msg(0x13,0x13)
+    assert len(arm.key_queries)==queries
     assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 15 44 bb')
     arm.check_splash(assets,shutdown=True)
     arm.save('emulated-shutdown.bmp')

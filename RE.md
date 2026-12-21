@@ -39,7 +39,7 @@ Reset vector `0x0800652D` enters Thumb code with initial SP `0x20001068`. The st
 | `16BC`, `1ADA`, `619C` | SysTick reload uses the core clock divided by 2,000. The ISR calls the CO₂ sampler every second interrupt, nominally once per millisecond. |
 | `5744`, `61DE`, `1DDC` | TIM3 signals the main service loop and advances slower counters every 166 interrupts. In active mode a nominal 48 MHz timer, prescaler 48,000 and period register 5 imply roughly 6 ms per interrupt. |
 | `5950`, `5B0E` | The button logic samples PB5 active low, counts the duration and distinguishes short and long presses. |
-| `2128`, `5C76` | PB1 and PC13 are debounced. ADC channel 4 on PA4 is classified against raw thresholds 825, 845, 865, 880 and 905. The lowest bin contributes to delayed shutdown. This supports a battery-monitoring interpretation. No voltage conversion or ambient-light part has been established. |
+| `2128`, `5C76` | PB1 and PC13 are debounced. ADC channel 4 on PA4 is classified against raw thresholds 825, 845, 865, 880 and 905. The lowest bin contributes to delayed shutdown. This supports a battery-monitoring interpretation. The voltage conversion is unknown. The ambient light path runs on the Allwinner. |
 | `18AC`, `1AC4` | Shutdown and startup paths control GPIO, peripheral configuration and state. A dark screen alone does not establish that the STM32 is off. |
 | `1D56`, `1DB8`, `587C` | Startup grace period gated by SRAM `+841`, with a threshold of 12 slow ticks. |
 | `1E40`, `1EA8`, `1FD4` | Modes 1 and 2 allow active sampling. On timeout, modes 3 and 4 use duty cycling. The RTC separates 06:00–21:59 and 22:00–05:59. The transition code drives PB0, PB13 and PB12 and reconfigures USART2. Exact rail assignment needs tracing. |
@@ -139,7 +139,7 @@ The radio nibble and sensor fields below are verified against the two sides of t
 | 21–23 | Bytes from `+159…+15B` | Day, month, year since 2000, each masked with 127. High bits flag missing PM, missing gas and the extension marker respectively |
 | 24–25 | `44 BB` | Unchanged |
 
-The dashboard requires both marker bits and masks the repurposed bytes before calling the old parser. The first-sample flags cannot detect a sensor that freezes after sending valid data. A lost display link causes gaps and a **NO LINK** badge. A working interprocessor link can still carry stale sensor values.
+The dashboard requires both marker bits and masks the repurposed bytes before calling the old parser. The first-sample flags cannot detect a sensor that freezes after sending valid data. A missing status reply creates a gap, turns the dot beside the clock red and displays dashes. Activity and pairing requests now run halfway between status polls. This separates requests that shared the single post-send read flag at UART context offset `1C`. The cause of intermittent gaps on hardware remains unconfirmed. A working interprocessor link can still carry stale sensor values.
 
 The following reply is from **emulation** using captured PM and HCHO frames, a synthetic CO₂ pulse and an example time. It decodes to 872 ppm, 0.80 mg/m³, PM2.5 of 16, PM1 of 15, PM10 of 24 and 21 December 2026 at 18:42:37.
 
@@ -204,15 +204,25 @@ The extractor reads MINFS directory records and the section descriptors inside t
 - The touch configuration gives reset PE9, interrupt PE10, `change_xy=1`, `revert_x=1`, `revert_y=0`. The touch driver references TWI2. The board script maps that bus to PE0 SCL and PE1 SDA. The application consumes transformed coordinates, so it avoids applying those flips a second time.
 - The script sets `rtc_exist=0` on the Allwinner. The recovered RTC on the STM32 supplies the display clock.
 
+### Automatic backlight
+
+The original `ramdisk/drv/key.drv` initializes TWI0 at `0470` and probes device `0x39`. Its check at `01C4` accepts IDs `30` and `39` (hex). The driver names APDS-9930 and APDS-9931. The [Broadcom register example](https://docs.broadcom.com/wcs-public/products/data-sheets--technical-specifications/data-sheet/736/749/av02-3190en_ds_apds-9930_2015-11-13.pdf#page=15) matches the bus address and light channels. The exact chip on this board is unconfirmed.
+
+The driver timer at `2268` feeds the rolling average at `0968`, initialized to 50 samples. The mapping at `0A2C` uses internal cutoffs 50, 100, 150 and 200. Its default profile yields codes 10, 8, 6, 4 and 2 as the input rises. The other profile subtracts two. These codes are driver settings. The input has no verified lux calibration.
+
+The original scene at `1F8E8` calls `ED58` to query MATRIX_KEY request `0x1E`. Subcommand 0 returns the signed difference from the cached level, 1 reads that level and 4 updates it. The replacement asks for the current target every 100 ticks, even when the STM32 misses a reply. It moves one step at a time through the desktop LCD table (get `+5C`, set `+58`) and stops during shutdown. The driver handles PWM polarity and timing.
+
+The ARM test runs the original key, desktop and display routines with simulated filtered input and PWM registers. Verify transitions on the next hardware installation by shading the sensor near the power button, waiting for the average to settle, then restoring room light.
+
 ### Application integration
 
 The [native adapter](dashboard/melis.c) keeps startup and the parent window, UART worker, drivers and OS calls. In the decompressed first section, the original parent at `DD30` requests an 800 × 480 visible surface. The two dimension edits at `DD8C` and `DDA0` give the main layer a zero origin and one screen height. The auxiliary number layer is created for parent compatibility but starts hidden through edits at `D638` and `D640`.
 
 The old scene at `1FAE8` branches to compiled ARM926 code placed beginning at `12404`. The constructor at `208B4` still loads the GUI table pointer from `2053C`. A broader emulation test caught that dependency. The packager now preserves the original trailing literal pool and checks static PC-relative loads from outside the replaced region.
 
-The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 2,534,540 bytes, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
+The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 3,139,648 bytes, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
 
-The callback handles create, destroy, paint, touch and timer messages. The timer at `EB50` uses ID 19 and 100 ticks, matching the original UI's setting. The one-second assumption still needs measurement. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
+The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. The one-second assumption still needs measurement. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
 
 ## Image integrity and verification
 

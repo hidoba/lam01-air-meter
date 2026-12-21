@@ -7,8 +7,10 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
 - Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and factory pairing.
-- Plot segments use green, amber or red according to the plotted value. The PM2.5 boundaries are 5 and 15 µg/m³, CO₂ uses 800 and 1,200 ppm, and the HCHO channel uses 0.05 and 0.10 mg/m³. These are display bands for instantaneous readings.
-- Current readings drive the motion in the right-hand panels. The PM2.5 particles stay in the tinted area, and the HCHO effect fills its tinted area behind both the title and the value.
+- Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 scales to the highest visible sample with about 12.5% headroom rounded up. [Example with PM2.5 between 8 and 10](dashboard/assets/pm-scale.png).
+- Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
+- The [automatic backlight](RE.md#automatic-backlight) follows the original light sensor in single steps. Missing status replies show dashes and turn the dot beside the clock red.
+- Current readings drive the motion in the right-hand panels. Particles, mesh and smoke span the full height of their colored panels. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
 [Startup](dashboard/assets/public-startup.png) · [Shutdown](dashboard/assets/public-shutdown.png)

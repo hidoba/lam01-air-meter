@@ -223,8 +223,8 @@ static const u32 line_colors[]={0x7df7c1,0xffdc79,0xff7aab,0x9393bc};
 static const u32 digits[]={0x99ffce,0xffe096,0xffa0c2,0xa6a6cd};
 static const u32 panel_colors[]={0x103946,0x3c304a,0x44244e,0x211c42};
 static const u32 borders[]={0x2d6872,0x73566d,0x894080,0x42436c};
-static const int lower[]={5,800,5}, upper[]={15,1200,10};
-static const int bottom[]={0,400,0}, ceiling[]={55,1600,15};
+static const int lower[]={5,800,5}, upper[]={15,1500,10};
+static const int bottom[]={0,400,0}, motion_max[]={55,1600,15};
 static const char *const names[]={"PM2.5","CO\3","HCHO"};
 static const char *const units[]={"(\1g/m\2)","(ppm)","(mg/m\2)"};
 static const char *const grades[]={"GOOD","MEDIUM","BAD",""};
@@ -236,11 +236,12 @@ static const char *const grades[]={"GOOD","MEDIUM","BAD",""};
 
 static int grade(int sensor,int value){
     if(value==MISS)return 3;
-    return value<=lower[sensor]?0:value<=upper[sensor]?1:2;
+    if(value<=lower[sensor])return 0;
+    return (sensor==CO2?value>=upper[sensor]:value>upper[sensor])?2:1;
 }
 static int strength(int sensor,int value){
     if(value==MISS)return 0;
-    int a=bottom[sensor],b=upper[sensor],c=ceiling[sensor];
+    int a=bottom[sensor],b=upper[sensor],c=motion_max[sensor];
     return clamp(value<=b?20+(value-a)*148/(b-a):168+(value-b)*88/(c-b),20,256);
 }
 static int wave(unsigned p){return sine_lut[p&255u];}
@@ -275,12 +276,23 @@ static void prepare_tiles(Screen*s,int row,int level){
     if(s->art_grade[row]==level+1)return;
     for(int x=0;x<TILE_COLUMNS;x++){
         u32 base=surface(STRIP_X+x*TILE,level);
-        unsigned fade=min(53,x*2);
+        unsigned fade=min(row==PM?78:row==CO2?120:53,x*3);
         for(int y=0;y<HEIGHT/TILE;y++){
             u32 rgb=base;
             if(s->mural){
                 unsigned tex=s->mural[(y+row*(ROW/TILE))*TILE_COLUMNS+x];
                 rgb=mix(base,expand565(tex),fade);
+            }else if(row==PM){
+                // A small pixel planet even if the artwork file is unavailable.
+                int dx=x-48,dy=y-20,r2=dx*dx+dy*dy;
+                if(r2<=24*24&&!(y==15&&x<37)&&!(y==22&&x>48))
+                    rgb=mix(base,0x88ffce,r2<=22*22?fade:fade/2);
+            }else if(row==CO2){
+                // Layered ridges behind the moving mesh.
+                int crest=27+wave(5*x)/16+wave(13*x)/32;
+                int front=40-absdiff(x,50)/4+wave(8*x)/24;
+                if(y>=crest-1)rgb=mix(base,y==crest-1?0x9183ff:0x4933ac,fade);
+                if(y>=front)rgb=mix(base,y==front?0x7091fc:0x080721,fade);
             }
             s->tiles[row][y][x]=rgb;
         }
@@ -314,11 +326,11 @@ static void backdrop(Screen*s,int row,int y,int level){
         u8*p=pos(s,STRIP_X,y+ty*TILE);
         const int corner=ty==0||ty==HEIGHT/TILE-1;
         const int end=corner?96:98;
-        const int gain=row==GAS?67+power/4:ty<12?14:56+power/4;
+        const int gain=67+power/4;
         for(int tx=0;tx<end;tx++,p+=TILE*3){
             u32 rgb=s->tiles[row][ty][tx];
             if(row!=PM&&level!=3){
-                int envelope=clamp(row==GAS?(tx-2)*6:(tx-10)*4,0,256);
+                int envelope=clamp((tx-2)*6,0,256);
                 int a=(field(row,(unsigned)tx*TILE,(unsigned)ty*TILE,phase)*gain*envelope)>>15;
                 rgb=mix(rgb,hue,a);
             }
@@ -332,14 +344,14 @@ static void backdrop(Screen*s,int row,int y,int level){
     rect(s,788,y+3,6,1,edge);
     rect(s,788,y+HEIGHT-4,6,1,edge);
     if(row!=PM||level==3)return;
-    for(int i=0;i<32+power/4;i++){
+    for(int i=0;i<48+power/4;i++){
         u32 a=hash(i+301),b=hash(i+700);
         unsigned p=((a&255u)+phase*(1u+(b&1u)))&255u;
-        int x=542+((a>>8)%270)-(int)(p>>3)+wave((b>>12)+phase)/11;
+        int x=520+((a>>8)%290)-(int)(p>>3)+wave((b>>12)+phase)/11;
         int dy=p*162/256-14+wave((a>>24)+phase)/18;
-        if(x<STRIP_X+7||x>785||dy<42||dy>132)continue;
+        if(x<STRIP_X+7||x>785||dy<4||dy>132)continue;
         int width=i%7==0?4:2;
-        u32 rgb=mix(surface(x,level),hue,(40+((a>>20)&63))*clamp((x-528)/2,0,128)/128);
+        u32 rgb=mix(surface(x,level),hue,(76+((a>>20)&63))*min(x-STRIP_X,96)/96);
         rect(s,x&~1,y+(dy&~1),width,width,rgb);
     }
 }
@@ -371,7 +383,7 @@ static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad
         if(j>=peak-1&&j<=trough+1)paint(p,color);
         else paint(p,mix(p[0]|(p[1]<<8)|(p[2]<<16),color,113));
     }
-    for(int j=end+1;j<=y+h;j++,p-=W*3)
+    for(int j=end+1;j<y+h;j++,p-=W*3)
         paint(p,mix(p[0]|(p[1]<<8)|(p[2]<<16),line_colors[j>=good?0:j>=bad?1:2],(y+h-j)/4+5));
 }
 static void merge(Bucket*dest,const Bucket*source){
@@ -383,7 +395,7 @@ static void merge(Bucket*dest,const Bucket*source){
     dest->high=max(dest->high,source->high);
 }
 static void chart(Screen*s,int row){
-    int top=chart_top(row),h=chart_height(row),hi=ceiling[row],lo=bottom[row];
+    int top=chart_top(row),h=chart_height(row),hi=row==PM?0:motion_max[row],lo=bottom[row];
     int span=spans[s->window],en=(int)s->end,st=en-span;
     int first=max(st,(int)s->first);
     for(int column=0;column<=P;column++){
@@ -399,25 +411,38 @@ static void chart(Screen*s,int row){
             }
         }
         if(b->first!=MISS){
-            hi=max(hi,b->high>=ceiling[row]?b->high+max(1,b->high/12):b->high);
+            int peak=b->high;
+            if(row!=PM&&peak>=motion_max[row])peak+=max(1,peak/12);
+            hi=max(hi,peak);
             lo=min(lo,b->low);
         }
     }
+    if(row==PM)hi+=max(1,(hi+7)/8);
     const u32 ink=CONSOLE_MUTED;
     const u32 *pal=line_colors;
     int good=map_y(lower[row],lo,hi,top,h),bad=map_y(upper[row],lo,hi,top,h);
     char str[16];
     for(int j=0;j<=6;j++)rect(s,X+P*j/6,top,1,h+1,0x353668);
-    value(str,row,lower[row]);right(s,42,good+5,pal[1],str);
-    value(str,row,upper[row]);right(s,42,bad+5,pal[2],str);
+    rect(s,X,top+h,P+1,1,0x7373aa);
+    value(str,row,lo);right(s,42,top+h+5,ink,str);
+    if(row==PM){value(str,row,hi);right(s,42,top+5,ink,str);}
+    if(good>=top+10&&good<=top+h-9){
+        value(str,row,lower[row]);right(s,42,clamp(good,top+15,top+h-15)+5,pal[1],str);
+    }
+    if(bad>=top+10&&bad<=top+h-15&&good-bad>=16){
+        value(str,row,upper[row]);right(s,42,row==PM?max(top+15,bad)+5:bad+5,pal[2],str);
+    }
     int midnight=-1;
     if(s->count&&s->clock_valid){
         int secs=s->ring[s->end%CAP].clock%86400,delta=span-secs;
         if(delta>0&&delta<span)midnight=X+delta*P/span;
     }
     if(midnight>=X)dashed(s,midnight,top,h+1,0x55567c,1);
-    dashed(s,X,good,P,mix(PLOT_BG,pal[1],100),0);
-    dashed(s,X,bad,P,mix(PLOT_BG,pal[2],100),0);
+    if(lower[row]<=hi)dashed(s,X,good,P,mix(PLOT_BG,pal[1],100),0);
+    if(upper[row]<=hi)dashed(s,X,bad,P,mix(PLOT_BG,pal[2],100),0);
+    // The CO2 warning includes the threshold itself. Keep 1499 and 1500
+    // on opposite sides even when integer scaling maps both to one pixel.
+    if(row==CO2)bad++;
     int px=0,py=0,connected=0;
     for(int column=0;column<=P;column++){
         const Bucket*b=&s->columns[column];
@@ -425,6 +450,7 @@ static void chart(Screen*s,int row){
         int peak=b->high,trough=b->low,entry=b->first,last=b->last,gap=b->gap;
         if(last==MISS){if(gap)connected=0;continue;}
         int start_y=map_y(entry,lo,hi,top,h);
+        if(row==CO2&&entry<upper[row])start_y=max(start_y,bad);
         if(connected&&!gap&&xx>px){
             int yy=py;
             for(int x=px+1;x<xx;x++){
@@ -434,6 +460,7 @@ static void chart(Screen*s,int row){
             start_y=yy;
         }
         py=map_y(last,lo,hi,top,h);
+        if(row==CO2&&last<upper[row])py=max(py,bad);
         trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,lo,hi,top,h),map_y(trough,lo,hi,top,h));
         px=xx;connected=!gap;
     }
@@ -450,7 +477,7 @@ static void chart(Screen*s,int row){
     }
     if(row!=GAS)return;
     unsigned t=s->count?s->ring[s->end%CAP].clock:0;
-    for(int j=0;j<=6;j++){
+    for(int j=0;j<=6;j+=span==60?2:1){
         int ago=span*(6-j)/6;
         if(s->clock_valid&&s->count)hm(str,(t%86400+86400-ago)%86400,span<=60);
         else if(!ago){str[0]='0';str[1]=0;}
@@ -458,7 +485,7 @@ static void chart(Screen*s,int row){
             str[0]='-';char*p=num(str+1,span>=3600?ago/3600:span>=900?ago/60:ago,1);
             *p++=span>=3600?'h':span>=900?'m':'s';*p=0;
         }
-        if(midnight>=0&&absdiff(X+P*j/6,midnight)<27)continue;
+        if(midnight>=0&&absdiff(X+P*j/6,midnight)<(span==60?81:59))continue;
         if(j==6)right(s,498,465,ink,str);
         else center(s,X+P*j/6,465,0,ink,str);
     }
