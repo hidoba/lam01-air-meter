@@ -2,6 +2,7 @@
 import argparse
 import binascii
 import hashlib
+import lzma
 import os
 from pathlib import Path
 import secrets
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+from lam01_layout import ART_START, BASE
 from lam01_update import (ROOT, V1, ORDER, SECTOR, sha, validate, factory, changes)
 
 OUT = ROOT / 'dashboard/build/uart'
@@ -73,6 +75,48 @@ def checksum(bt):
     return sum(words) & 0xffffffff
 
 
+LOGO_ENTRY=0x276fc
+LOGO_START=0x6c0000
+LOGO_END=0x7e0000
+
+
+def boot_bitmap(data):
+    """Serialize the existing startup frame in the shell's 32-bit top-down format."""
+    font,frame=struct.unpack_from('<II',data,ART_START+8)
+    require(frame==800*480*2,'Invalid startup frame size')
+    start=ART_START+20+font
+    raw=bytearray(54+2*frame)
+    struct.pack_into('<2sIIIIiiHHII',raw,0,b'BM',len(raw),0xffffffff,54,40,800,-480,1,32,0,len(raw)-54)
+    for i,(pixel,) in enumerate(struct.iter_unpack('<H',data[start:start+frame])):
+        r,g,b=pixel>>11,(pixel>>5)&63,pixel&31
+        struct.pack_into('4B',raw,54+i*4,b<<3|b>>2,g<<2|g>>4,r<<3|r>>2,255)
+    return bytes(raw)
+
+
+def boot_logo(data):
+    # The shell opens logo.bmp before the app or its first timer exists.
+    # Preserve the old extent and use only empty space beyond the UART journal.
+    old,size,raw=struct.unpack_from('<III',data,LOGO_ENTRY)
+    require((BASE+old,size,raw)==(0x4f16a8,3408,3408)
+            and data[LOGO_ENTRY+20:LOGO_ENTRY+28]==b'logo.bmp'
+            and SCRATCH.stop<=LOGO_START and not any(data[LOGO_START:LOGO_END]),
+            'Unexpected boot logo or free space')
+    bmp=boot_bitmap(data)
+    filters=[dict(id=lzma.FILTER_LZMA1,dict_size=65536,lc=3,lp=0,pb=2,preset=6)]
+    prefix=b'AZ10'+struct.pack('<IBI',len(bmp),0x5d,65536)
+    require(data[BASE+old:BASE+old+13]==prefix,'Factory logo codec mismatch')
+    blob=prefix+lzma.compress(bmp,format=lzma.FORMAT_RAW,filters=filters)
+    require(len(blob)<=LOGO_END-LOGO_START and
+            lzma.decompress(blob[13:],format=lzma.FORMAT_RAW,filters=filters)==bmp,
+            'Invalid boot logo size or stream')
+    image=bytearray(data)
+    image[LOGO_START:LOGO_START+len(blob)]=blob
+    struct.pack_into('<III',image,LOGO_ENTRY,LOGO_START-BASE,len(blob),len(blob))
+    used=struct.unpack_from('<I',data,BASE+0x18)[0]
+    struct.pack_into('<I',image,BASE+0x18,used-size+len(blob))
+    return bytes(image)
+
+
 def seed(data, key):
     stock = factory()
     validate(data, stock)
@@ -87,7 +131,7 @@ def seed(data, key):
     bt[0x7fc0:0x7fe0] = key
     struct.pack_into('<I',bt,0x85b4,0xeb000000 | (((0x4000-0x85bc)//4)&0xffffff))
     struct.pack_into('<I',bt,12,checksum(bt))
-    return data[:START]+bt+data[STOP:]
+    return boot_logo(data[:START]+bt+data[STOP:])
 
 
 def collect(data):
@@ -105,7 +149,12 @@ def package(source, target, key, *, apply=False):
         validate(data, stock)
         require(data[0x500000:0x500008] == b'LAM01V2\0', 'Expected dashboard artwork')
     require(set(changes(source, target)) <= set(ORDER), 'UART updates only the application, keep artwork unchanged')
-    content = b'AMJ1'+tag(key, collect(source))+struct.pack('<I',int(apply))+bytes(24)+collect(target)
+    # The boot logo's MINFS space count shares the application header sector.
+    # Reconstruct the physical source and preserve all of its non-app bytes.
+    installed=boot_logo(source)
+    updated=bytearray(target)
+    updated[BASE+0x18:BASE+0x1c]=installed[BASE+0x18:BASE+0x1c]
+    content = b'AMJ1'+tag(key, collect(installed))+struct.pack('<I',int(apply))+bytes(24)+collect(updated)
     return content+tag(key,content)
 
 

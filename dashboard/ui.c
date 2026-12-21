@@ -202,6 +202,18 @@ static char* num(char*p,unsigned v,int digits){
     if(v>=10||digits>1)p=num(p,v/10,digits-1);
     *p++='0'+v%10;*p=0;return p;
 }
+void draw_countdown(Screen*s,unsigned remaining){
+    const u32 mint=0x86f5cf;
+    if(remaining>5)remaining=5;
+    draw_power(s,0,256);
+    /* Five seconds on the same cadence as the stock window. */
+    for(unsigned i=0;i<5;i++)
+        rect(s,245+54*i,458,49,5,i<5-remaining?mint:0x536179);
+    char t[5];
+    char*p=num(t,remaining,2);
+    *p++='s';*p=0;
+    text(s,527,466,0,mint,t);
+}
 static void value(char*p,int chan,int v){
     if(v==MISS){p[0]=p[1]='-';p[2]=0;}
     else if(chan==GAS){p=num(p,v/100,1);*p++='.';num(p,v%100,2);}

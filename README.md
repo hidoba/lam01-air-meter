@@ -13,7 +13,9 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 - Current readings drive the motion in the right-hand panels. Particles, mesh and smoke span the full height of their colored panels. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
-[Startup](dashboard/assets/public-startup.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+[Startup](dashboard/assets/public-startup.png) · [Countdown](dashboard/assets/public-countdown.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+
+The [one-time UART build](uart/README.md) shows the startup artwork from the first shell frame. A five-segment bar and seconds appear over the same image, then the dashboard opens directly. The ordinary dashboard-only build replaces the countdown and keeps the existing early shell logo.
 
 ## Rendering on ARM9
 

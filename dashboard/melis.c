@@ -10,7 +10,7 @@ typedef struct {
     Screen screen;
     u8 *art;
     u32 art_size;
-    unsigned startup, shutdown, finishing, poll_ticks;
+    unsigned shutdown, finishing, poll_ticks;
     int partial,dirty,backlight,activity;
 } Window;
 typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
@@ -67,7 +67,7 @@ __attribute__((used)) int receive(const u8 *p,u32 n){
     return receive_old(p,n);
 }
 /* Stock Orange BMP blitting takes pixel coordinates and the bitmap dimensions. */
-enum { FRAME_TICKS=5, STATUS_TICKS=100, START_TICKS=140, POWER_TICKS=40 };
+enum { FRAME_TICKS=5, STATUS_TICKS=100, POWER_TICKS=40 };
 static u32 present(Window*w,const u8*bmp,unsigned x,unsigned y){
     ONE(0x114,w->attr->layer);
     ONE(0x1f0,0);
@@ -79,9 +79,6 @@ static void render(Window*w,int full){
     if(w->shutdown){
         unsigned fade=w->finishing?256*w->shutdown/POWER_TICKS:256;
         draw_power(s,1,fade);
-    }else if(w->startup){
-        unsigned age=START_TICKS-w->startup;
-        draw_power(s,0,age<24?age*256/24:256);
     }else if(full)draw(s);
     else{
         if(w->partial){
@@ -113,6 +110,38 @@ static void load_art(Window*w){
         }
     }
     ((void(*)(void*))0x20bdcu)(f);
+}
+/* Original power_on_scene_win keeps its timer, UART and parent notification.
+ * Append one pointer to the 0x7c-byte control, leaving its icon handles intact. */
+typedef struct {
+    Attr *attr;
+    u32 icons[13], left, rest[16];
+    Window *frame;
+} Boot;
+_Static_assert(__builtin_offsetof(Boot,left)==0x38 && sizeof(Boot)==0x80,"power window layout");
+__attribute__((used)) int boot_frame(u32 win){
+    Boot*b=(Boot*)ONE(0x70,win);
+    if(!b||!b->attr||!b->attr->layer)return -1;
+    Window*w=b->frame;
+    if(!w){
+        w=alloc(sizeof(Window));
+        if(!w)return -1;
+        b->frame=w;w->attr=b->attr;w->art=0;
+        init(&w->screen);
+        load_art(w);
+    }
+    draw_countdown(&w->screen,b->left);
+    return present(w,w->screen.bmp,0,0);
+}
+__attribute__((used)) void boot_release(u32 win){
+    Boot*b=(Boot*)ONE(0x70,win);
+    if(b&&b->frame){
+        Window*w=b->frame;
+        if(w->art)release(w->art,w->art_size);
+        release(w,sizeof(Window));
+        b->frame=0;
+    }
+    ((void(*)(u32))0xa684u)(win);
 }
 static void tick(Window*w){
     Screen*s=&w->screen;
@@ -159,7 +188,7 @@ __attribute__((used)) int scene(Msg*m){
         if(!w)return -1;
         w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
         w->art=0;w->art_size=0;
-        w->startup=START_TICKS;w->shutdown=0;w->finishing=0;w->poll_ticks=0;
+        w->shutdown=0;w->finishing=0;w->poll_ticks=0;
         w->partial=1;w->dirty=0;w->backlight=-1;w->activity=0;
         w->screen.clock_fixed=1;
         load_art(w);
@@ -181,7 +210,7 @@ __attribute__((used)) int scene(Msg*m){
         release(w,sizeof(Window));return 0;
     case 2:render(w,1);return 0;
     case 6:{
-        if(w->startup||w->shutdown)return 0;
+        if(w->shutdown)return 0;
         int x=(short)m->arg,y=(short)(m->arg>>16);
         switch(m->key){
         case 0x80:case 0x8d:
@@ -216,11 +245,6 @@ __attribute__((used)) int scene(Msg*m){
             }
             int sampled=w->poll_ticks>=STATUS_TICKS;
             if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);ambient(w);}
-            if(w->startup){
-                w->startup=w->startup>FRAME_TICKS?w->startup-FRAME_TICKS:0;
-                if(w->startup>=START_TICKS-25||!w->startup)render(w,1);
-                return 0;
-            }
             advance_motion(s,FRAME_TICKS);
             int full=sampled||w->dirty;
             w->dirty=0;
@@ -231,7 +255,7 @@ __attribute__((used)) int scene(Msg*m){
         /* 0x87/2 is the factory shutdown preparation event.
            0x87/3 is its final acknowledgment before the LCD loses power. */
         if(m->key==1&&!w->shutdown){
-            w->startup=0;w->shutdown=256;
+            w->shutdown=256;
             render(w,1);
             command(2,1,0x15);
         }else if(m->key==0&&w->shutdown){

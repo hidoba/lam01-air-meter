@@ -41,6 +41,7 @@ typedef struct {
 void init(Screen *);
 int artwork_valid(const u8 *data,unsigned size);
 void artwork_attach(Screen *,const u8 *data);
+void draw_countdown(Screen *,unsigned remaining);
 void draw_power(Screen *,int off,unsigned brightness);
 void draw(Screen *);
 void draw_motion(Screen *);

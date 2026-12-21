@@ -169,13 +169,13 @@ def main():
     assert flash==seed
     print('BT1 idle, probe, check, truncation, CRC, MAC and mode enforcement passed')
     boot(flash,data,cut=(2,J+4096))
-    assert boot(flash)==(b'',[]) and L.collect(flash)==L.collect(src)
+    assert boot(flash)==(b'',[]) and L.collect(flash)==L.collect(seed)
     boot(flash,data,cut=(32,L.changes(src,dst)[0]))
     assert flash[J:J+4]==b'AMJ1'
     corrupted=bytearray(flash)
     corrupted[J+4096]^=1
     assert boot(corrupted,fail=True)==(b'',[])
-    assert boot(flash)[1] and L.collect(flash)==L.collect(dst)
+    assert boot(flash)[1] and L.collect(flash)==L.collect(target)
     assert boot(flash)==(b'',[])
     assert boot(flash,data)[1]==[]
     flash[L.SCRATCH]=seed[L.SCRATCH]

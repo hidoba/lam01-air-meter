@@ -80,6 +80,7 @@ class Melis:
     intercept(0xe1f16310,display_open)
     intercept(0xe1f1631c,lambda *_:0)
     def alloc(size,*_):
+        if size==128:return 0x103500
         if size==12:return 0x103000
         if size==40:return 0x103100
         if size==len(assets):return 0x500000
@@ -113,7 +114,8 @@ class Melis:
     u.hook_add(uni.UC_HOOK_INTR,lambda cpu,num,_:None)
     intercept(0x21950,clear)
     intercept(0x59c4,alloc)
-    intercept(0x59f4,lambda *_:0)
+    self.released=[]
+    intercept(0x59f4,lambda ptr,n,*_:self.released.append((ptr,n)))
     intercept(0xeb50,lambda *_:0)
     intercept(0xebbc,lambda *_:0)
     intercept(0xbab0,uart)
@@ -180,6 +182,30 @@ class Melis:
     self.power=[]
     intercept(0xe1700100,lambda event,*_:self.power.append(event))
     gui(0x240,bmp)
+    self.boot_events=[]
+    self.boot_timer=False
+    self.uart_started=0
+    def start_uart(*_):
+        self.uart_started+=1
+    def timer(win,key,interval,_):
+        assert key==3 and interval==100
+        self.boot_timer=True
+    def cancel(win,key,*_):
+        assert key==3
+        self.boot_timer=False
+    def next_window(win,event,a,b):
+        self.boot_events.append((event,a,b))
+    intercept(0xc8bc,start_uart)
+    intercept(0xa308,next_window)
+    intercept(0x32f78,lambda *_:0)
+    for off in (0x1dc,0x1e0):
+        intercept(self.word(0xe1f00000+off),lambda *_:0)
+    for off in (0x1c,0x110,0x33c,0x364):
+        gui(off,lambda *_:0)
+    gui(0x14c,lambda *_:int(self.boot_timer))
+    gui(0x140,timer)
+    gui(0x148,timer)
+    gui(0x144,cancel)
  def word(self,ptr):return struct.unpack('<I',self.u.mem_read(ptr,4))[0]
  def run(self,pc,r0=0,r1=0):
     u=self.u
@@ -213,6 +239,33 @@ class Melis:
         expected=bytes(((blue<<3)|(blue>>2),(green<<2)|(green>>4),(red<<3)|(red>>2)))
         pos=54+3*((479-y)*800+x)
         assert self.presented[pos:pos+3]==expected, 'splash bitmap was not rendered'
+def test_boot(assets):
+    arm=Melis(assets)
+    def msg(kind,key=0):
+        arm.u.mem_write(0x100000,struct.pack('<7I',kind,0,42,key,0,0,0))
+        arm.run(0xb4f4,0x100000)
+    msg(0)
+    assert arm.uart_started==1 and arm.ctx==0x103500
+    msg(2)
+    assert arm.boot_timer and arm.screens==1 and not arm.art_open
+    shots=[]
+    for left in range(5,-1,-1):
+        if left!=5:msg(0x13,3)
+        assert arm.word(arm.ctx+0x38)==left and not arm.boot_events
+        arm.check_splash(assets)
+        for i in range(5):
+            pos=54+3*((479-460)*800+247+54*i)
+            assert arm.presented[pos:pos+3]==(b'\xcf\xf5\x86' if i<5-left else b'\x79\x61\x53')
+        shots.append(bytes(arm.presented))
+        arm.save('countdown-%d.bmp'%left)
+    assert len(set(shots))==6
+    msg(0x13,3)
+    assert arm.boot_events==[(1,0,0)] and not arm.boot_timer
+    msg(1)
+    assert (0x103500,128) in arm.released and (0x500000,len(assets)) in arm.released
+    assert sum(ptr==0x200000 for ptr,n in arm.released)==1
+    print('Power-on callback, 5 to 0, parent transition and cleanup passed')
+
 def test(extended,assets):
     arm=Melis(assets)
     m=CPU(B/'TEST-stm32f071.bin' if extended else ROOT/'lam01-backup/stm32f071-a.bin')
@@ -232,9 +285,12 @@ def test(extended,assets):
     assert arm.sent==[poll]
     for _ in range(5):arm.msg(0x13,0x13)
     assert not arm.key_queries
-    arm.check_splash(assets)
-    arm.save('emulated-startup.bmp')
-    # Finish the boot hold and align the timer to the first status poll.
+    assert arm.screens==1
+    # No second splash or hold after the power-on window.
+    for row in range(3):
+        pos=54+3*((479-130-144*row)*800+528)
+        assert arm.presented[pos:pos+3]==b'\xcd\xa6\xa6', 'expected dashboard on first paint'
+    arm.save('dashboard-first.bmp')
     for _ in range(15):arm.msg(0x13,0x13)
     assert arm.levels==[5] and arm.word(arm.light)==5
     assert arm.word(0x106004)==(1500<<16)+1000
@@ -328,5 +384,6 @@ if __name__=='__main__':
     parser.add_argument('--assets',type=Path,default=B/'artwork-public.dat')
     args=parser.parse_args()
     assets=args.assets.read_bytes()
+    test_boot(assets)
     test(False,assets)
     test(True,assets)

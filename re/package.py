@@ -50,9 +50,29 @@ def make(artwork=None):
         if x&0x0f7f0000==0x051f0000:
             literal=pc+8+(x&0xfff)*(1 if x&0x800000 else -1)
             assert not 0x12404<=literal<0x2053c,(hex(pc),hex(literal))
-    # Keep the existing callback address, background boot, layer and UART workers.
+    # Retire the theme countdown and its overlaid bitmap, and an uncalled
+    # touch routine (the power callback consumes touch without dispatch).
+    retired=((0xa794,0xa968),(0xaa10,0xaa44),(0xb2e4,0xb4f4))
+    for pc in range(0,len(code),4):
+        if any(lo<=pc<hi for lo,hi in retired):continue
+        x=struct.unpack_from('<I',code,pc)[0]
+        if x&0xe000000==0xa000000:
+            target=pc+8+4*(((x&0xffffff)^0x800000)-0x800000)
+        elif x&0x0f7f0000==0x051f0000:
+            target=pc+8+(x&0xfff)*(1 if x&0x800000 else -1)
+        else:target=x
+        if any(lo<=target<hi for lo,hi in retired):
+            assert target==0xa794 and pc in (0xaa48,0xb720,0xb74c),hex(pc)
+    for lo,hi in retired:code[lo:hi]=bytes(hi-lo)
+    struct.pack_into('<I',code,0xa794,branch(0xa794,syms['boot_frame']))
+    struct.pack_into('<I',code,0xaa10,branch(0xaa10,0xaa44))
+    # Keep the existing callback address, layer and UART workers.
     struct.pack_into('<I',code,0x1fae8,branch(0x1fae8,syms['scene']))
-    for pos,orig,repl in ((0xc8ac,0xebfffe6f,branch(0xc8ac,syms['receive'],True)),
+    for pos,orig,repl in ((0xb554,0xe3a0007c,0xe3a00080),
+                          (0xb570,0xe3a0207c,0xe3a02080),
+                          (0xb678,0xe3a0107c,0xe3a01080),
+                          (0xb64c,0xebfffc0c,branch(0xb64c,syms['boot_release'],True)),
+                          (0xc8ac,0xebfffe6f,branch(0xc8ac,syms['receive'],True)),
                           # Keep parent handles valid, park the legacy digits layer hidden.
                           (0xd638,0xe3a01000,0xe3a01003),(0xd640,0xe5942000,branch(0xd640,0xd718)),
                           (0xdd8c,0xe2400e1e,0xe3a00000),(0xdda0,0xe0800080,0xe1a00000)):
