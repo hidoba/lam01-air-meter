@@ -1,0 +1,195 @@
+/* app_root.axf, specific to the verified LAM01 image. ARM mode, ARM EABI.
+ * The existing shell owns the layer, UART thread and board power lifecycle.
+ * Function addresses are app virtual addresses, NOT offsets in SPI NOR. */
+#include "ui.h"
+typedef struct { u32 msg,src,win,key,arg,extra,reserved; } Msg;
+typedef struct { u32 layer,unused,font; } Attr;
+typedef struct {
+    Attr *attr;
+    u32 seq;
+    Screen screen;
+    u8 *art;
+    u32 art_size;
+    unsigned startup, shutdown, finishing, poll_ticks;
+} Window;
+typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
+/* Reuse the retired purifier layout table. Only the old d958 accessor pointed here. */
+#define BOX ((Mailbox *)0x38ac8u)
+#define GUI(off) (*(u32 volatile *)(0xe1800000u+(off)))
+#define ONE(off,a) ((u32(*)(u32))GUI(off))((u32)(a))
+#define TWO(off,a,b) ((u32(*)(u32,u32))GUI(off))((u32)(a),(u32)(b))
+#define THREE(off,a,b,c) ((u32(*)(u32,u32,u32))GUI(off))((u32)(a),(u32)(b),(u32)(c))
+static void *alloc(u32 n){return ((void *(*)(u32))0x59c4u)(n);}
+static void release(void *p,u32 n){((void(*)(void*,u32))0x59f4u)(p,n);}
+static void command(int cmd,int a,int b){((void(*)(int,int,int))0xbe84u)(cmd,a,b);}
+static void poll(void){command(1,0,0);}
+static int receive_old(const u8 *p,u32 n){return ((int(*)(const u8*,u32))0xc270u)(p,n);}
+/* Called by the original DAP-independent UART thread. No allocation, no GUI calls. */
+__attribute__((used)) int receive(const u8 *p,u32 n){
+    if(n==26&&p[0]==0x55&&p[1]==0xaa&&p[2]==0x81&&p[24]==0x44&&p[25]==0xbb){
+        u32 v=BOX->sequence&~1u;
+        BOX->sequence=v+1;
+        for(int i=0;i<26;i++)BOX->buf[i]=p[i];
+        BOX->sequence=v+2;
+        if((p[23]&128)&&(p[7]&128)){
+            u8 compat[26];
+            for(int i=0;i<26;i++)compat[i]=p[i];
+            compat[7]=compat[14]=compat[15]=compat[17]=compat[18]=0;
+            compat[21]=compat[22]=compat[23]=0;
+            return receive_old(compat,26);
+        }
+    }
+    return receive_old(p,n);
+}
+static void present(Window*w){
+    ONE(0x114,w->attr->layer);
+    ONE(0x1f0,0);
+    THREE(0x240,w->screen.bmp,0,0);
+}
+static void render(Window*w,int full){
+    if(!w||!w->attr||!w->attr->layer)return;
+    Screen*s=&w->screen;
+    if(w->shutdown){
+        unsigned fade=w->finishing?(w->shutdown>32?256:w->shutdown*8):256;
+        draw_power(s,1,fade);
+    }else if(w->startup){
+        unsigned age=144-w->startup;
+        draw_power(s,0,age<24?age*256/24:256);
+    }else if(full)draw(s);
+    else draw_motion(s);
+    present(w);
+}
+static void load_art(Window*w){
+    void *f=((void*(*)(const char*,const char*))0x20bd0u)("d:\\res\\boot_ui\\airmeter.dat","rb");
+    if(!f)return;
+    unsigned n=((unsigned(*)(void*))0x20c24u)(f);
+    if(n>=4u*W*H&&n<=0x190000){
+        u8*p=alloc(n);
+        if(p){
+            unsigned got=((unsigned(*)(void*,unsigned,unsigned,void*))0x20bf4u)(p,1,n,f);
+            if(got==n&&artwork_valid(p,n)){
+                w->art=p;w->art_size=n;
+                artwork_attach(&w->screen,p);
+            }else release(p,n);
+        }
+    }
+    ((void(*)(void*))0x20bdcu)(f);
+}
+static void tick(Window*w){
+    Screen*s=&w->screen;
+    u32 oldcount=s->count;
+    u32 seq=BOX->sequence;
+    u8 p[26];for(int i=0;i<26;i++)p[i]=BOX->buf[i];
+    Sample q;
+    if(!(seq&1)&&seq!=w->seq&&seq==BOX->sequence&&decode(&q,p,26,&s->wifi,&s->fullclock)){
+        w->seq=seq;
+        s->stale=0;
+        s->clock=q.clock;s->clock_valid=1;
+        if(s->fullclock&&s->count){
+            Sample prev=s->ring[s->count%CAP];
+            // Fill brief missed intervals. A large clock correction starts a new segment.
+            if(prev.clock>=631152000u && q.clock!=prev.clock+1){
+                if(q.clock==prev.clock){s->ring[s->count%CAP]=q;goto request;}
+                unsigned missing=q.clock-prev.clock-1;
+                if(missing>60)missing=1;
+                prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
+                while(missing--){prev.clock++;add(s,prev);}
+            }
+        }
+        add(s,q);
+    }else{
+        s->stale=1;
+        if(s->count){
+            q=s->ring[s->count%CAP];q.clock++;
+            q.v[0]=q.v[1]=q.v[2]=q.fine=q.coarse=MISS;
+            add(s,q);
+        }
+    }
+request:
+    if(s->pair){command(5,1,0);s->pair=0;}
+    else if(!s->stale && s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
+        command(2,1,15); // same activity message as a stock screen touch
+    poll();
+
+}
+__attribute__((used)) int scene(Msg*m){
+    u32 win=m->win;
+    if(m->msg==0){
+        Attr *attr=(Attr *)ONE(0x68,win);
+        if(!attr||!attr->layer)return -1;
+        Window*w=alloc(sizeof(Window));
+        if(!w)return -1;
+        w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
+        w->art=0;w->art_size=0;
+        w->startup=144;w->shutdown=0;w->finishing=0;w->poll_ticks=0;
+        w->screen.clock_fixed=1;
+        load_art(w);
+        TWO(0x74,win,w);
+        TWO(0x10c,attr->layer,0);
+        ONE(0x13c,attr->layer);
+        ((void(*)(u32,u32))0xeb50u)(win,8);
+        poll();render(w,1);return 0;
+    }
+    Window*w=(Window*)ONE(0x70,win);
+    if(!w)return 0;
+    Screen*s=&w->screen;
+    switch(m->msg){
+    case 1:
+        ((void(*)(u32))0xebbcu)(win);
+        TWO(0x74,win,0);
+        if(w->art)release(w->art,w->art_size);
+        if(w->attr)release(w->attr,sizeof(Attr));
+        release(w,sizeof(Window));return 0;
+    case 2:render(w,1);return 0;
+    case 6:{
+        if(w->startup||w->shutdown)return 0;
+        int x=(short)m->arg,y=(short)(m->arg>>16);
+        switch(m->key){
+        case 0x80:case 0x8d:
+            if(ONE(0xac,0)!=win)ONE(0xa8,win);
+            gesture(s,0,x,y);break;
+        case 0x82:
+            if(x-s->lastx>5||s->lastx-x>5){gesture(s,1,x,y);s->lastx=x;render(w,1);}break;
+        case 0x81:case 0x89:
+            gesture(s,2,x,y);render(w,1);break;
+        }
+        return 0;
+    }
+    case 0x13:
+        if(m->key==0x13){
+            if(w->shutdown){
+                if(w->finishing==1){
+                    w->shutdown=w->shutdown>8?w->shutdown-8:1;
+                    render(w,1);
+                    if(w->shutdown==1){
+                        w->finishing=2;
+                        (*(void(*volatile*)(int))0xe1700004u)(1);
+                        command(2,1,0x14);
+                    }
+                }
+                return 0;
+            }
+            w->poll_ticks+=8;
+            int sampled=w->poll_ticks>=100;
+            if(sampled){w->poll_ticks-=100;tick(w);}
+            advance_motion(s,8);
+            int starting=w->startup!=0;
+            if(starting)w->startup=w->startup>8?w->startup-8:0;
+            if(starting||sampled||(!s->dragging&&!s->popup))render(w,starting||sampled);
+        }
+        return 0;
+    case 0x2130:
+        /* 0x87/2 is the factory shutdown preparation event.
+           0x87/3 is its final acknowledgment before the LCD loses power. */
+        if(m->key==1&&!w->shutdown){
+            w->startup=0;w->shutdown=256;
+            render(w,1);
+            command(2,1,0x15);
+        }else if(m->key==0&&w->shutdown){
+            if(!w->finishing){w->finishing=1;w->shutdown=48;}
+        }
+        return 0;
+    case 0x2112:return 0; // the timer owns all status requests
+    default:return ONE(0x5a4,m);
+    }
+}

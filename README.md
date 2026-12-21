@@ -1,0 +1,35 @@
+# Air Meter v1 for LIFAair LAM01
+
+A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
+
+![Light dashboard with synthetic readings](dashboard/assets/dashboard-day.png)
+
+- Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
+- Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
+- Tap the clock to cycle between automatic, light and dark themes. Automatic mode uses light mode from 07:00 to 20:00 when the monitor sends a time. Tap **Wi-Fi** for radio status and factory pairing.
+- Plot segments use green, amber or red according to the plotted value. The PM2.5 boundaries are 5 and 15 µg/m³, CO₂ uses 800 and 1,200 ppm, and the HCHO channel uses 0.05 and 0.10 mg/m³. These are display bands for instantaneous readings.
+- Current readings drive the background motion. The renderer eases the animation speed toward the latest intensity. The PM2.5 effect stays behind the right-hand readings.
+- Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
+
+[Dark dashboard](dashboard/assets/dashboard-night.png) · [Startup](dashboard/assets/public-startup.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+
+## Build
+
+The image builder expects two identical 8 MiB GD25Q64C backups and two identical 128 KiB STM32F071 backups from the supported factory revision, under `lam01-backup/`. It verifies their SHA-256 digests before applying fixed-offset changes. See the [firmware notes](RE.md) for the layout and [hardware notes](LAM01-hardware.md) for sensor details.
+
+On Linux, use Python 3 with Pillow and Unicorn, the Lato fonts under `/usr/share/fonts/truetype/lato`, and the GNU Arm Embedded toolchain on PATH. The toolchain in `.tools/arm/` also works when installed there.
+
+```bash
+bash dashboard/build_v1.sh
+# With two local 800 × 480 files named .private/startup.png and .private/shutdown.png
+bash dashboard/build_v1.sh --personal
+python3 lam01_update.py plan
+```
+
+The build produces `dashboard/build/AIR-METER-gd25q64c.bin` for the display and `dashboard/build/TEST-stm32f071.bin` for the optional STM32 extension. The Allwinner build also works with the factory STM32. Compare the files against `dashboard/build/AIR-METER-SHA256SUMS`. Keep your factory dumps and generated images private.
+
+## Wi-Fi updates and time
+
+The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).
+
+The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. The hardware display timing, touch behavior, shutdown timing, SPI writes, Wi-Fi association and time sync require a bench test.
