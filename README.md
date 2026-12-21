@@ -2,6 +2,8 @@
 
 A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
 
+[Hardware photographs](docs/hardware/README.md) · [Screenshots](#screenshots) · [Firmware map](RE.md) · [Installation](UPDATES.md)
+
 ![Pixel Console dashboard with synthetic readings](dashboard/assets/dashboard-pixel.png)
 
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
@@ -13,9 +15,25 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 - Current readings drive the motion in the right-hand panels. Particles, mesh and smoke span the full height of their colored panels. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
-[Startup](dashboard/assets/public-startup.png) · [Countdown](dashboard/assets/public-countdown.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+## Screenshots
+
+These 800 × 480 frames use the public artwork and simulated readings. Select an image to enlarge it.
+
+| Startup | Countdown | Shutdown |
+| --- | --- | --- |
+| ![Pixel sky at startup](dashboard/assets/public-startup.png) | ![Countdown over the startup artwork](dashboard/assets/public-countdown.png) | ![Public shutdown screen](dashboard/assets/public-shutdown.png) |
+
+| Automatic PM2.5 scale | Wi-Fi status | Phone setup |
+| --- | --- | --- |
+| ![PM2.5 readings between 8 and 10](dashboard/assets/pm-scale.png) | ![Wi-Fi connection status and meter clock](dashboard/assets/wifi-status.png) | ![Wi-Fi setup instructions](dashboard/assets/wifi-setup.png) |
 
 The [one-time UART build](uart/README.md) shows the startup artwork from the first shell frame. A five-segment bar and seconds appear over the same image, then the dashboard opens directly. The ordinary dashboard-only build replaces the countdown and keeps the existing early shell logo.
+
+## Hardware
+
+[![Inside the LAM01 with the two pass-through cables marked](docs/hardware/board-cables.webp)](docs/hardware/README.md)
+
+[See the full hardware gallery](docs/hardware/README.md) for close-ups of the processors, flash, connectors, display stack and sensors. The [bench log](LAM01-hardware.md#off-board-installation-and-readback) covers programming and verification.
 
 ## Rendering on ARM9
 
@@ -38,9 +56,11 @@ python3 lam01_update.py plan
 
 The build produces `dashboard/build/AIR-METER-gd25q64c.bin` for the display and `dashboard/build/TEST-stm32f071.bin` for the optional STM32 extension. The Allwinner build also works with the factory STM32. Compare the files against `dashboard/build/AIR-METER-SHA256SUMS`. Keep your factory dumps and generated images private.
 
+The [XTW-5F installer](UPDATES.md#off-board-xtw-5f-installation) supports the ordinary dashboard and the one-time UART boot receiver on an isolated GD25Q64C.
+
 ## Wired dashboard updates
 
-The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The code has passed offline tests and still needs hardware verification.
+The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The Allwinner image was programmed and verified off-board. The STM32 bridge and end-to-end update path have passed offline tests and still need a live test.
 
 ## Wi-Fi updates and time
 
@@ -50,4 +70,4 @@ The personal build optionally reads the `ssid` field of `.private/network.json` 
 
 The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).
 
-The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. The hardware display timing, touch behavior, shutdown timing, SPI writes, Wi-Fi association and time sync require a bench test.
+The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. An earlier dashboard booted on the meter. The newest build still needs a live check of startup, touch, shutdown, Wi-Fi association and clock sync.

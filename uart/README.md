@@ -31,6 +31,8 @@ Archive the following files **privately** before building another release.
 
 The audit compares archived files only. Before installing, verify an independent recovery route, save two matching live reads of each chip and check for changed settings. The receiver needs initial access via confirmed USB FEL or an isolated NOR programmer. The bridge needs separate SWD programming. Preserve live settings and verify both devices by readback. A power failure during the **initial BT1 installation** can prevent boot and require off-board recovery. The journal only covers subsequent dashboard updates.
 
+The [XTW-5F procedure](../UPDATES.md#off-board-xtw-5f-installation) covers the isolated NOR only. The STM32 bridge needs a separate installation. See the [off-board verification log](../LAM01-hardware.md#off-board-installation-and-readback).
+
 ## Startup artwork
 
 The one-time NOR build encodes the existing startup frame as the shell's 800 × 480 top-down 32-bit bitmap. It packs it with the original AZ10 codec, stores it at `0x6c0000` beyond the journal, and redirects the MINFS logo entry. The stock logo bytes remain unreferenced. The application adds its countdown to the same artwork. The timer, UART startup and transition to the parent window keep their factory cadence. There is no second splash.

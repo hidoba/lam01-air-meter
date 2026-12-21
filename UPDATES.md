@@ -1,8 +1,42 @@
 # Installing and updating Air Meter v1
 
-For dashboard-only updates through the STM32, see the [experimental UART updater](uart/README.md). Its receiver and bridge require separate initial installation. Use the procedures below only with the ordinary images they support.
+For dashboard updates after the one-time installation, see the [experimental UART updater](uart/README.md). Its receiver and bridge require separate installation. The built-in Wi-Fi module has a factory setup and clock protocol. The ESP32-S3 service adapter described below provides a separate wireless programming path to an isolated NOR.
 
-The display image can be programmed with an isolated GD25Q64C on an ESP32-S3 service adapter, or through USB FEL once recovery has been verified on the assembled LAM01. The unit’s original Wi-Fi module handles its existing clock and pairing protocol. The dedicated service adapter provides the flash-writing path.
+## Off-board XTW-5F installation
+
+Use [xtw5_lam01.py](xtw5_lam01.py) with Python 3, PyUSB, libusb and an XTW-5F running `XTW5F-1.1.5.R1`. The [bench log](LAM01-hardware.md#off-board-installation-and-readback) records the first UART image installation. The public utility generalizes the local script. It checks the programmer serial supplied through `LAM01_XTW_SERIAL` before reading the chip.
+
+1. Keep two verified factory backups and a copy of the exact current image. Build the [dashboard](README.md#build) and, for the one-time boot receiver, the [UART images](uart/README.md#one-time-installation). Keep the key and build directory private.
+2. Run the disk audit. Use `--uart` for the one-time receiver and omit it for the ordinary dashboard. The source defaults to the supported factory image. For a previous ordinary dashboard installation add `--source /path/to/previous/AIR-METER-gd25q64c.bin` to each command. A chip already running a modified bootloader requires a different source validation path.
+3. Disconnect the programmer from USB before fitting the isolated GD25Q64C in the adapter. Verify pin 1 and secure the chip. This workflow uses the 3.3 V profile. Never connect the XTW-5F to a powered board.
+4. Set `LAM01_XTW_SERIAL` to the serial of your programmer, reconnect USB and run the read-only check. Resolve any mismatch before writing.
+
+```bash
+python3 xtw5_lam01.py audit --uart
+python3 xtw5_lam01.py check --uart
+```
+
+**Installing erases the entire off-board NOR.** Use the exact candidate SHA-256 from the audit in place of the placeholder. Keep the same source and build options used for the audit.
+
+```bash
+python3 xtw5_lam01.py install --uart --erase-offboard-original --confirm CANDIDATE_SHA256
+```
+
+The installer verifies the source, checks for a fully blank chip after erase and compares two complete readbacks. If a readback differs, investigate the connection and repeat the read-only check. The tool does not retry an erase. To reverse a completed installation, use `restore` with the same files and the **source** digest. Partial writes fail the exact-image check and require independent recovery.
+
+## Original Wi-Fi module
+
+The likely path for a built-in updater is Wi-Fi module → STM32 → Allwinner → GD25Q64C. Both serial links are configured for 9,600 baud, 8N1. The teardown suggests a WT1SBS. BroadLink lists UART passthrough for that module, and the fitted module and its available network interface still need confirmation. [WT1SBS datasheet, sections 1.3 and 6.2](https://device.report/m/298da96bcc3a67ce4912b4e616f58c7e64d374f2a7d33ed272e3514e8a94e324) · [LAM01 serial links](RE.md#interfaces)
+
+The offline relay test confirmed that the STM32 handles the existing connection-state message and asks the radio for time. An unrelated test frame passed to the emulated UART was not forwarded to the Allwinner. The new wired bridge does not relay Wi-Fi firmware traffic. [Offline relay test](re/test_radio_relay.py)
+
+### First bench check
+
+1. Confirm the label on the original Wi-Fi module and boot the meter. Use the existing pairing flow if it needs to join Wi-Fi.
+2. With the meter unpowered, verify the signal pads and check the analyzer’s allowed input voltage. Use passive inputs and a common ground. The [capture map](RE.md#next-analyzer-recording) assigns D2 to STM32 PA0 TX and D3 to STM32 PA1 RX. Include D0 and D1 on the display link if those pads are accessible.
+3. Capture startup and a normal pairing or app session at 1 MS/s. Save the raw capture locally and decode recognized frames with `python3 re/trace.py capture.sr`. Normal status and time traffic will establish the UART path and direction. Confirm the module’s documented passthrough mode separately before designing around it.
+
+The boot receiver can already stage and authenticate a dashboard update over UART in emulation. A local network service would require a confirmed path for arbitrary data through the radio and a way to coordinate the STM32 with the receiver during startup. The current Wi-Fi setup command only requests the original app flow.
 
 ## ESP32-S3 service programmer
 
@@ -78,6 +112,8 @@ The optional `dashboard/clock` build preloads the configured network when the ig
 
 ## USB FEL and recovery
 
+**Bench result.** The UBOOT pads did not enumerate reliably on the assembled meter. The meter restarted until the PC cable was disconnected. See the [USB test log](LAM01-hardware.md#uboot-connector-test-with-the-nor-installed). Keep that cable disconnected for normal use.
+
 The [Allwinner BootROM](https://docs.u-boot.org/en/latest/board/allwinner/sunxi.html#booting-via-the-usb-otg-fel-mode) can enter FEL if it finds no valid boot medium. A host should then see USB ID `1f3a:efe8`. The [F1C500 datasheet](https://device.report/m/97497ff21b83f2ef01c8b3125fc974ac1adc6f85fae57f823564e295f9dad966.pdf#page=6) lists USB download support. Actual pad routing, USB detection, the reported ROM identity and reliable entry with the chip installed need bench checks.
 
 ### First read-only test while the NOR is absent
@@ -127,6 +163,8 @@ python3 lam01_update.py apply --wifi --repair --source PATH_TO_CURRENT_A.bin --t
 ```bash
 python3 re/package.py  # legacy app-only fixture for the transport tests
 python3 -m unittest -q test_lam01_update test_lam01_wifi
+# After building both dashboard and UART images, with PyUSB installed
+python3 -m unittest -q test_xtw5_read test_xtw5_lam01
 ```
 
 The tests use simulated flash and a local TLS socket pair. They cover authentication, short transfers, disconnected clients, staging and commit, readback failures, and the first install with the artwork resource.
