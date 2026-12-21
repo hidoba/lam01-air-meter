@@ -11,7 +11,7 @@ typedef struct {
     u8 *art;
     u32 art_size;
     unsigned shutdown, finishing, poll_ticks;
-    int partial,dirty,backlight,activity;
+    int partial,dirty,backlight,activity,pending_light;
 } Window;
 typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
 /* Reuse the retired purifier layout table. Only the old d958 accessor pointed here. */
@@ -27,22 +27,33 @@ static void poll(void){command(1,0,0);}
 /* The factory MATRIX_KEY driver samples the front light sensor in its own
  * timer. Its request 0 is a signed distance from its cached level (1).
  * A distance of -1 is valid. The two factory curves both have even targets.
- * Keep the last commanded step because PWM readback can round by one. */
+ * The display wrapper can report success when the LCD skipped the write.
+ * Reconcile with hardware, allowing one step of PWM readback rounding. */
 static void ambient(Window*w){
     int (*light)(int,int)=(int(*)(int,int))0xed58u;
+    int level=w->backlight;
+    // Subcommand 6 resizes AND clears the averaging window. Do this once.
+    if(level==-1){
+        if(light(6,8)!=0)return;
+        w->backlight=-2; // configured, even if the LCD is not yet available
+    }
+    int actual=(*(int(*volatile*)(void))0xe1f0005cu)();
+    if((unsigned)actual>15)return;
+    if(level<0||level-actual>1||actual-level>1)level=actual;
+    w->backlight=level;
     int cached=light(1,0);
     if((unsigned)cached>15)return;
     int delta=light(0,0);
     if(delta < -15 || delta > 10)return;
     int target=cached+delta;
     if((unsigned)target>10 || (target&1))return;
-    int level=w->backlight;
-    if(level<0){
-        level=(*(int(*volatile*)(void))0xe1f0005cu)();
-        if((unsigned)level>15)return;
-    }
-    if(level!=target){
-        level+=level<target?1:-1;
+    // Use the brighter factory endpoint only in the brightest sensor bin.
+    if(target==2&&light(2,0)==1)target=0;
+    if(w->pending_light!=target){w->pending_light=target;return;}
+    // At rest reassert a one-code mismatch only once per status interval.
+    // This also retries a dropped final step without chasing PWM rounding.
+    if(level!=target||(actual!=level&&w->poll_ticks==0)){
+        level+=(level<target)-(level>target);
         if((*(int(*volatile*)(int))0xe1f00058u)(level)!=0)return;
     }
     w->backlight=level;
@@ -189,7 +200,7 @@ __attribute__((used)) int scene(Msg*m){
         w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
         w->art=0;w->art_size=0;
         w->shutdown=0;w->finishing=0;w->poll_ticks=0;
-        w->partial=1;w->dirty=0;w->backlight=-1;w->activity=0;
+        w->partial=1;w->dirty=0;w->backlight=w->pending_light=-1;w->activity=0;
         w->screen.clock_fixed=1;
         load_art(w);
         TWO(0x74,win,w);
@@ -244,7 +255,8 @@ __attribute__((used)) int scene(Msg*m){
                 else if(w->activity){command(2,1,15);w->activity=0;}
             }
             int sampled=w->poll_ticks>=STATUS_TICKS;
-            if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);ambient(w);}
+            if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);}
+            if(w->poll_ticks%(STATUS_TICKS/4)==0)ambient(w);
             advance_motion(s,FRAME_TICKS);
             int full=sampled||w->dirty;
             w->dirty=0;

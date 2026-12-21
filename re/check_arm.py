@@ -53,6 +53,15 @@ class Melis:
     self.key_queries=[]
     self.light=0xe0a03ea0
     u.mem_write(self.light,struct.pack('<III',0,50,1))
+    u.mem_write(self.light+0xd4,struct.pack('<I',50)) # key.drv at 0x4b4
+    self.als_sample=0
+    # Keep the original timer and rolling average. Mock the sensor bus only.
+    intercept(0xe0a0072c,lambda *_:self.als_sample)
+    def clear_samples(ptr,value,length,_):
+        assert (ptr,value,length)==(self.light+12,0,200)
+        u.mem_write(ptr,bytes(length))
+        return ptr
+    intercept(0xe0a03804,clear_samples) # OS memset
     u.mem_write(0xe031a84a,b'\x01')
     u.mem_write(0xe031a8a4,struct.pack('<I',0x10000))
     u.mem_write(0xe031a874,struct.pack('<I',0x106000))
@@ -61,7 +70,7 @@ class Melis:
         handle,cmd,sub,arg=[cpu.reg_read(reg) for reg in
             (UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3)]
         if pc==0x20c70:
-            assert handle==0x17 and cmd==0x1e and sub in (0,1,4)
+            assert handle==0x17 and cmd==0x1e and sub in (0,1,2,4,6)
             self.key_queries.append(sub)
             cpu.reg_write(UC_ARM_REG_PC,0xe0a00ca0)
         else:
@@ -266,6 +275,35 @@ def test_boot(assets):
     assert sum(ptr==0x200000 for ptr,n in arm.released)==1
     print('Power-on callback, 5 to 0, parent transition and cleanup passed')
 
+def test_backlight_recovery(assets):
+    for light,initial,target in [(50,9,10),(201,1,0)]:
+        arm=Melis(assets)
+        arm.msg(0)
+        arm.u.mem_write(arm.light+4,struct.pack('<I',light))
+        arm.u.mem_write(0x106004,struct.pack('<HH',1500-initial*100,1500))
+        def step():
+            for _ in range(5):arm.msg(0x13,0x13)
+        # Display getter unavailable after filter configuration. Make the
+        # emulated desktop getter return -1 for the first two attempts.
+        getter=arm.word(0xe1f0005c)
+        arm.u.mem_write(0x100100,struct.pack('<2I',0xe3e00000,0xe12fff1e))
+        arm.u.mem_write(0xe1f0005c,struct.pack('<I',0x100100))
+        step()
+        step()
+        assert arm.key_queries==[6] and not arm.levels
+        arm.u.mem_write(0xe1f0005c,struct.pack('<I',getter))
+        step()
+        # The real setter silently skips a write when the output is gated.
+        arm.u.mem_write(0xe031a8a4,struct.pack('<I',0))
+        step()
+        assert arm.levels==[target] and arm.word(arm.light)==target
+        assert arm.word(0x106004)==(1500<<16)+1500-initial*100
+        arm.u.mem_write(0xe031a8a4,struct.pack('<I',0x10000))
+        for _ in range(8):step()
+        assert arm.levels==[target,target] and arm.key_queries.count(6)==1
+        assert arm.word(0x106004)==(1500<<16)+1500-target*100
+    print('Backlight filter setup, missed final writes and recovery passed')
+
 def test(extended,assets):
     arm=Melis(assets)
     m=CPU(B/'TEST-stm32f071.bin' if extended else ROOT/'lam01-backup/stm32f071-a.bin')
@@ -284,7 +322,8 @@ def test(extended,assets):
     poll=bytes.fromhex('55 aa 01 44 bb')
     assert arm.sent==[poll]
     for _ in range(5):arm.msg(0x13,0x13)
-    assert not arm.key_queries
+    assert arm.key_queries.count(6)==1 and arm.word(arm.light+0xd4)==8
+    assert not arm.levels # wait for confirmation before moving
     assert arm.screens==1
     # No second splash or hold after the power-on window.
     for row in range(3):
@@ -292,8 +331,8 @@ def test(extended,assets):
         assert arm.presented[pos:pos+3]==b'\xcd\xa6\xa6', 'expected dashboard on first paint'
     arm.save('dashboard-first.bmp')
     for _ in range(15):arm.msg(0x13,0x13)
-    assert arm.levels==[5] and arm.word(arm.light)==5
-    assert arm.word(0x106004)==(1500<<16)+1000
+    assert arm.levels==[5,6,7] and arm.word(arm.light)==7
+    assert arm.word(0x106004)==(1500<<16)+800
     # Clear the initialization read before the controlled sample sequence.
     arm.u.mem_write(0x200008,b'\0'*20)
     arm.sent.clear()
@@ -314,7 +353,7 @@ def test(extended,assets):
         assert arm.word(0x200008)==i+1
         if i==0:assert arm.sent==[poll]
     assert arm.word(0x200008)==3
-    assert arm.levels==[5,6,7,8]
+    assert arm.levels==[5,6,7,8,9,10]
     arm.u.mem_write(arm.light+4,struct.pack('<I',201))
     assert arm.sent.count(activity)==1
     before=arm.strips
@@ -335,7 +374,7 @@ def test(extended,assets):
     arm.tap(460,318)
     arm.tap(460,318)
     for _ in range(20):arm.msg(0x13,0x13)
-    assert arm.levels==[5,6,7,8,7] and arm.word(arm.light)==7
+    assert arm.levels==[5,6,7,8,9,10,9,8,7] and arm.word(arm.light)==7
     assert arm.word(0x106004)==(1500<<16)+800
     assert bytes.fromhex('55 aa 05 01 44 bb') in arm.sent
     arm.tap(201,318)
@@ -350,20 +389,45 @@ def test(extended,assets):
     for _ in range(20):arm.msg(0x13,0x13)
     assert pixel(550,21)==0x75d7a3
     assert all(pixel(528,130+144*r)!=0xa6a6cd for r in range(3))
-    assert arm.levels==[5,6,7,8,7]
+    assert arm.levels[-1]==7
     arm.key_ok=True
     for _ in range(20):arm.msg(0x13,0x13)
-    assert arm.levels[-1]==6
-    # Factory default curve. A -1 delta from 3 to 2 is a valid final step.
-    # Continue with no UART traffic, then check the other driver profile.
+    assert arm.levels[-4:]==[6,5,4,3]
+    # A -1 delta from 3 to 2 is a valid step. Both profiles reach level 0
+    # at >200. No UART replies are required for light adjustments.
     arm.tap(34,22)
-    for light,profile,expected in [(201,1,5),(201,1,4),(201,1,3),(201,1,2),
-                                   (201,1,2),(200,1,3),(200,1,4),(200,0,3)]:
+    def light_tick():
+        for _ in range(5):arm.msg(0x13,0x13)
+    for light,profile,expected in [(201,1,2),(201,1,1),(201,1,0),(201,1,0),
+                                   (200,1,0),(201,1,0), # one threshold glitch
+                                   (200,0,0),(200,0,1),(200,0,2),(200,0,2),
+                                   (201,0,2),(201,0,1),(201,0,0)]:
         arm.u.mem_write(arm.light+4,struct.pack('<II',light,profile))
         prev,n=arm.levels[-1],len(arm.levels)
-        for _ in range(20):arm.msg(0x13,0x13)
+        light_tick()
         assert len(arm.levels)==n+(prev!=expected)
         assert arm.word(arm.light)==arm.levels[-1]==expected
+    assert arm.word(0x106004)==(1500<<16)+1500
+    # Test the real key timer using 8 samples. A one-step rounding offset
+    # should not cause continuous writes. A display reset must recover.
+    arm.als_sample=201
+    for _ in range(8):arm.run(0xe0a02268)
+    assert arm.word(arm.light+4)==201
+    arm.als_sample=1
+    arm.run(0xe0a02268)
+    assert arm.word(arm.light+4)==176
+    for _ in range(7):arm.run(0xe0a02268)
+    assert arm.word(arm.light+4)==1
+    for _ in range(9):light_tick()
+    assert arm.word(arm.light)==8
+    arm.u.mem_write(0x106004,struct.pack('<HH',600,1500)) # reads as 9
+    n=len(arm.levels)
+    light_tick()
+    assert len(arm.levels)==n
+    arm.u.mem_write(0x106004,struct.pack('<HH',300,1500)) # reads as 12
+    for _ in range(4):light_tick()
+    assert arm.levels[-4:]==[11,10,9,8]
+    assert arm.key_queries.count(6)==1
     arm.tap(201,318)
     arm.msg(0x2130,1)
     queries=len(arm.key_queries)
@@ -385,5 +449,6 @@ if __name__=='__main__':
     args=parser.parse_args()
     assets=args.assets.read_bytes()
     test_boot(assets)
+    test_backlight_recovery(assets)
     test(False,assets)
     test(True,assets)

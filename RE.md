@@ -163,6 +163,10 @@ USART4 packets begin `A5 A5 5A 5A`. A 16-bit little-endian additive sum, a 16-bi
 | 1005 | MCU → radio | Time request from ROM offset `5520`. |
 | 1006 | Radio → MCU | Eight-byte calendar packet handled at `4CD8`, committed at `53F4`. |
 
+The Allwinner setup command contains no network credentials. It asks the STM32 to send operation 1000 with an empty payload. The personal build's network label is informational. To verify automatic reconnection, configure the radio once, check the router's client list and restart the meter without opening setup. Verify the same device rejoins the intended network. A connected icon alone cannot confirm which SSID it joined.
+
+On a transition into radio state 5 the STM32 requests time even without a touchscreen setup command. The periodic routine at `4D74` requests another update after 600 slow ticks while connected. The [read-only radio check](re/watch_radio.py) exercises these paths on both MCU images offline by default. After building the UART companion, run `source re/env.sh` and `python3 re/watch_radio.py`. With a supported NanoDAP, the project OpenOCD installation and `LAM01_DAP_SERIAL` configured, `python3 re/watch_radio.py --watch 10` samples the running meter for ten seconds. These RAM snapshots can miss intervening radio packets. A stored clock value does not establish a fresh network sync.
+
 Calendar payload order is little-endian year, second, minute, hour, weekday, day and month. Monday is 1. The receiver derives years since 2000 from the low year byte plus 48, truncated to a byte. A test value of 2026-12-21 18:42:37 gives the following 20 bytes.
 
 ```text
@@ -208,11 +212,13 @@ The extractor reads MINFS directory records and the section descriptors inside t
 
 The original `ramdisk/drv/key.drv` initializes TWI0 at `0470` and probes device `0x39`. Its check at `01C4` accepts IDs `30` and `39` (hex). The driver names APDS-9930 and APDS-9931. The [Broadcom register example](https://docs.broadcom.com/wcs-public/products/data-sheets--technical-specifications/data-sheet/736/749/av02-3190en_ds_apds-9930_2015-11-13.pdf#page=15) matches the bus address and light channels. The exact chip on this board is unconfirmed.
 
-The driver timer at `2268` feeds the rolling average at `0968`, initialized to 50 samples. The mapping at `0A2C` uses internal cutoffs 50, 100, 150 and 200. Its default profile yields codes 10, 8, 6, 4 and 2 as the input rises. The other profile subtracts two. These codes are driver settings. The input has no verified lux calibration.
+The timer at `2268` feeds the rolling average at `0968` every 30 ticks. The factory default window holds 50 samples. At an assumed 100 Hz this covers about 15 seconds. The mapping at `0A2C` uses cutoffs 50, 100, 150 and 200. Its default profile yields codes 10, 8, 6, 4 and 2 as the input rises. The other profile subtracts two. These codes are driver settings. The input has no verified lux calibration.
 
-The original scene at `1F8E8` calls `ED58` to query MATRIX_KEY request `0x1E`. Subcommand 0 returns the signed difference from the cached level, 1 reads that level and 4 updates it. The replacement asks for the current target every 100 ticks, even when the STM32 misses a reply. It moves one step at a time through the desktop LCD table (get `+5C`, set `+58`) and stops during shutdown. The driver handles PWM polarity and timing.
+The original scene at `1F8E8` calls `ED58` to query MATRIX_KEY request `0x1E`. Subcommand 0 returns the signed difference from the cached level, 1 reads that level, 2 reads the profile and 4 updates the cached level. The dashboard calls subcommand 6 once to set an eight-sample window, roughly 2.4 seconds at the assumed tick rate. Repeating that call would clear the window. It checks the target every 25 ticks, waits for two consecutive matching targets, then moves one step at a time. Both profiles now use the brighter factory endpoint 0 in the brightest bin. The driver controls PWM polarity and timing.
 
-The ARM test runs the original key, desktop and display routines with simulated filtered input and PWM registers. Verify transitions on the next hardware installation by shading the sensor near the power button, waiting for the average to settle, then restoring room light.
+The desktop setter at table offset `+58` can report success when the display skipped the actual write. The dashboard compares the commanded level to the getter at `+5C`. It reconciles differences greater than one immediately and retries a missed final step at most once per 100 ticks to tolerate rounding. These checks are independent of STM32 samples and stop during shutdown.
+
+[ARM tests](re/check_arm.py) run the original key, desktop and display routines with simulated filtered input and PWM registers. They cover unavailable readback at startup and lost final writes at both ends of the range. On hardware, shade the sensor near the power button, restore room light and check the response in brighter surroundings. Actual timing, sensor health and peak luminance remain unverified.
 
 ### Application integration
 

@@ -8,10 +8,10 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
-- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and phone setup.
+- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and setup.
 - Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 scales to the highest visible sample with about 12.5% headroom rounded up. [Example with PM2.5 between 8 and 10](dashboard/assets/pm-scale.png).
 - Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
-- The [automatic backlight](RE.md#automatic-backlight) follows the original light sensor in single steps. Missing status replies show dashes and turn the dot beside the clock red.
+- The [automatic backlight](RE.md#automatic-backlight) smooths eight sensor samples, checks for missed brightness changes and uses the brightest factory setting in strong light. Missing status replies show dashes and turn the dot beside the clock red.
 - Current readings drive the motion in the right-hand panels. Particles, mesh and smoke span the full height of their colored panels. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
@@ -23,7 +23,7 @@ These 800 × 480 frames use the public artwork and simulated readings. Select an
 | --- | --- | --- |
 | ![Pixel sky at startup](dashboard/assets/public-startup.png) | ![Countdown over the startup artwork](dashboard/assets/public-countdown.png) | ![Public shutdown screen](dashboard/assets/public-shutdown.png) |
 
-| Automatic PM2.5 scale | Wi-Fi status | Phone setup |
+| Automatic PM2.5 scale | Wi-Fi status | Wi-Fi setup |
 | --- | --- | --- |
 | ![PM2.5 readings between 8 and 10](dashboard/assets/pm-scale.png) | ![Wi-Fi connection status and meter clock](dashboard/assets/wifi-status.png) | ![Wi-Fi setup instructions](dashboard/assets/wifi-setup.png) |
 
@@ -64,7 +64,7 @@ The experimental [UART updater](uart/README.md) uses the NanoDAP and the existin
 
 ## Wi-Fi updates and time
 
-On the meter, open **Wi-Fi → Set up with phone**. Join the intended network on your phone, tap **+** in the LIFAair app and enter the Wi-Fi password there. **Start Wi-Fi setup** sends the original setup request to the radio. This follows the [LA500 manual](https://manuals.plus/m/905f77c0b7772cd9513897d87f0834e1e28743cd467077f4dbae1c61674f5013.pdf#page=7). Availability of the original app and service still needs a live test.
+Open **Wi-Fi → Wi-Fi setup → Start Wi-Fi setup** to request setup mode on the original radio. The dashboard can request setup and show radio status. It cannot supply network credentials to the radio. The [LA500 manual](https://manuals.plus/m/905f77c0b7772cd9513897d87f0834e1e28743cd467077f4dbae1c61674f5013.pdf#page=7) describes the vendor phone workflow. Direct provisioning from a PC remains unverified.
 
 The personal build optionally reads the `ssid` field of `.private/network.json` for the target label. Only the name is embedded. The radio receives no credentials from this button. Default builds omit the label. The dashboard reads the connection state from the STM32. A green icon indicates the radio's connected state, a slash indicates disconnection, amber indicates setup or pending confirmation and gray indicates unknown status. The packets do not identify the active network, signal strength or last successful clock sync.
 

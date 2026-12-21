@@ -621,10 +621,10 @@ static void menu(Screen*s){
     right(s,664,145,wifi_color(state),s->preview?"Preview":status);
     rect(s,132,161,535,1,0x514887);
 #ifdef WIFI_TARGET
-    text(s,132,192,0,CONSOLE_MUTED,s->popup==2?"Try to connect to":"Target network");
+    text(s,132,192,0,CONSOLE_MUTED,"Target network");
     right(s,664,192,ink,WIFI_TARGET);
 #else
-    text(s,132,192,0,CONSOLE_MUTED,"Choose the network on your phone.");
+    text(s,132,192,0,CONSOLE_MUTED,"Built-in Wi-Fi module");
 #endif
     if(s->popup==1){
         text(s,132,224,0,CONSOLE_MUTED,"Meter clock");
@@ -633,16 +633,16 @@ static void menu(Screen*s){
         right(s,664,224,ink,s->clock_valid&&!s->stale?t:"--:--");
         text(s,132,266,0,CONSOLE_MUTED,"Active network and signal strength unavailable.");
     }else if(s->popup==2){
-        text(s,132,228,0,ink,"Join this network on your phone first.");
-        text(s,132,258,0,ink,"In the LIFAair app tap + and enter the Wi-Fi password.");
+        text(s,132,228,0,ink,"Put the Wi-Fi module in setup mode.");
+        text(s,132,258,0,ink,"A separate device must supply the network password.");
     }else{
-        text(s,132,228,0,ink,s->pair?"Requesting setup...":"Setup requested. Continue in the LIFAair app.");
+        text(s,132,228,0,ink,s->pair?"Requesting setup...":"Setup requested.");
         text(s,132,258,0,CONSOLE_MUTED,"Check your router to verify which network the meter joined.");
     }
     pill(s,132,293,150,48,0x332a60);center(s,207,323,0,ink,s->popup==2?"Cancel":"Close");
     if(!s->preview&&s->popup!=3){
         pill(s,337,293,330,48,0x332a60);
-        center(s,502,323,0,accent,s->popup==2?"Start Wi-Fi setup":"Set up with phone");
+        center(s,502,323,0,accent,s->popup==2?"Start Wi-Fi setup":"Wi-Fi setup");
     }
 }
 static void right_panels(Screen*s){
