@@ -72,8 +72,13 @@ static void render(Window*w,int full){
 static void load_art(Window*w){
     void *f=((void*(*)(const char*,const char*))0x20bd0u)("d:\\res\\boot_ui\\airmeter.dat","rb");
     if(!f)return;
-    unsigned n=((unsigned(*)(void*))0x20c24u)(f);
-    if(n>=4u*W*H&&n<=0x190000){
+    void (*seek)(void*,int,int)=(void(*)(void*,int,int))0x20c18u;
+    unsigned (*tell)(void*)=(unsigned(*)(void*))0x20c24u;
+    /* Match the factory file reader: tell returns the current file offset. */
+    seek(f,0,2);
+    unsigned n=tell(f);
+    seek(f,0,0);
+    if(n>=4u*W*H&&n<=0x190000&&tell(f)==0){
         u8*p=alloc(n);
         if(p){
             unsigned got=((unsigned(*)(void*,unsigned,unsigned,void*))0x20bf4u)(p,1,n,f);

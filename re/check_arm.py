@@ -104,17 +104,37 @@ class Melis:
     gui(0x74,lambda a,b,*_:setattr(self,'ctx',b))
     for off in [0x10c,0x13c,0x114,0x1f0,0x5a4,0xac,0xa8]:gui(off,lambda *_:0)
     art_path=b'd:\\res\\boot_ui\\airmeter.dat\0'
+    self.art_cursor=0
+    self.art_open=False
     def fopen(ptr, *_):
         assert bytes(u.mem_read(ptr,len(art_path)))==art_path
+        assert not self.art_open
+        self.art_open=True
+        self.art_cursor=0
         return 0x102004
+    def fseek(handle,offset,origin,_):
+        assert self.art_open and handle==0x102004
+        assert offset==0 and origin in (0,2)
+        self.art_cursor=len(assets) if origin==2 else 0
+        return 0
+    def ftell(handle,*_):
+        assert self.art_open and handle==0x102004
+        return self.art_cursor
     def fread(ptr,size,count,handle):
-        assert size==1 and count==len(assets) and handle==0x102004
-        u.mem_write(ptr,assets)
-        return count
+        assert self.art_open and size==1 and handle==0x102004
+        data=assets[self.art_cursor:self.art_cursor+count]
+        u.mem_write(ptr,data)
+        self.art_cursor+=len(data)
+        return len(data)
+    def fclose(handle,*_):
+        assert self.art_open and handle==0x102004
+        self.art_open=False
+        return 0
     intercept(0x20bd0,fopen)
-    intercept(0x20c24,lambda *_:len(assets))
+    intercept(0x20c18,fseek)
+    intercept(0x20c24,ftell)
     intercept(0x20bf4,fread)
-    intercept(0x20bdc,lambda *_:0)
+    intercept(0x20bdc,fclose)
     u.mem_write(0xe1700004,struct.pack('<I',0xe1700100))
     self.power=[]
     intercept(0xe1700100,lambda event,*_:self.power.append(event))
@@ -143,6 +163,15 @@ class Melis:
     frm=self.presented
     assert frm[:2]==b'BM'
     (B/name).write_bytes(frm)
+ def check_splash(self,assets,shutdown=False):
+    font_bytes,frame_bytes=struct.unpack_from('<2I',assets,8)
+    base=20+font_bytes+(frame_bytes if shutdown else 0)
+    for x,y in ((0,0),(50,56),(400,150),(150,250),(640,326),(780,467)):
+        pixel,=struct.unpack_from('<H',assets,base+2*(y*800+x))
+        red,green,blue=pixel>>11,(pixel>>5)&63,pixel&31
+        expected=bytes(((blue<<3)|(blue>>2),(green<<2)|(green>>4),(red<<3)|(red>>2)))
+        pos=54+3*((479-y)*800+x)
+        assert self.presented[pos:pos+3]==expected, 'splash bitmap was not rendered'
 def test(extended,assets):
     arm=Melis(assets)
     m=CPU(B/'TEST-stm32f071.bin' if extended else ROOT/'lam01-backup/stm32f071-a.bin')
@@ -161,6 +190,7 @@ def test(extended,assets):
     poll=bytes.fromhex('55 aa 01 44 bb')
     assert arm.sent==[poll]
     for _ in range(5):arm.msg(0x13,0x13)
+    arm.check_splash(assets)
     arm.save('emulated-startup.bmp')
     # Finish the boot hold and align the timer to the first status poll.
     for _ in range(15):arm.msg(0x13,0x13)
@@ -204,6 +234,7 @@ def test(extended,assets):
     arm.tap(201,318)
     arm.msg(0x2130,1)
     assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 15 44 bb')
+    arm.check_splash(assets,shutdown=True)
     arm.save('emulated-shutdown.bmp')
     arm.msg(0x2130,0)
     for _ in range(8):arm.msg(0x13,0x13)
