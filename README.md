@@ -36,6 +36,10 @@ python3 lam01_update.py plan
 
 The build produces `dashboard/build/AIR-METER-gd25q64c.bin` for the display and `dashboard/build/TEST-stm32f071.bin` for the optional STM32 extension. The Allwinner build also works with the factory STM32. Compare the files against `dashboard/build/AIR-METER-SHA256SUMS`. Keep your factory dumps and generated images private.
 
+## Wired dashboard updates
+
+The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The code has passed offline tests and still needs hardware verification.
+
 ## Wi-Fi updates and time
 
 The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).

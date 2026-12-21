@@ -1,0 +1,272 @@
+"""Offline BT1/STM32 builder and authenticated LAM01 dashboard UART client."""
+import argparse
+import binascii
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import struct
+import subprocess
+import tempfile
+import time
+
+from lam01_update import (ROOT, V1, ORDER, SECTOR, sha, validate, factory, changes)
+
+OUT = ROOT / 'dashboard/build/uart'
+KEY = ROOT / '.private/lam01-uart.key'
+NOR = OUT / 'UART-gd25q64c.bin'
+MCU = OUT / 'UART-stm32f071.bin'
+START, STOP = 0x6000, 0x17600
+SCRATCH = slice(0x6a0000, 0x6b4000)
+STM_HASH = '5a456f5d59338604e7fa0430900054d1219e81e4b69a503b6ec5b4afcf959380'
+HOOKS = {0x6608: ('cold', 0x1ac4), 0x1cc2: ('uart_init', 0x2524),
+         0x6320: ('rx', 0x184), 0x08ea: ('send_stock', 0x25f4),
+         0x61fc: ('timer', 0x1ddc), 0x660c: ('pump', 0x57f0)}
+
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def secret(create=False):
+    if create and not KEY.exists():
+        KEY.parent.mkdir(mode=0o700, exist_ok=True)
+        with KEY.open('xb') as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(secrets.token_bytes(32))
+    key = KEY.read_bytes()
+    require(len(key) == 32 and not KEY.stat().st_mode & 0o077, 'Check local UART key permissions and size')
+    return key
+
+
+def symbols(name):
+    return {parts[2]: int(parts[0], 16) for line in (OUT / (name+'.sym')).read_text().splitlines()
+            if len(parts := line.split()) == 3}
+
+
+def thumb_bl(pc, target):
+    delta = target - pc - 4
+    require(-0x400000 <= delta < 0x400000 and not delta & 1, 'Invalid Thumb call')
+    return struct.pack('<HH', 0xf000 | ((delta >> 12) & 2047), 0xf800 | ((delta >> 1) & 2047))
+
+
+def bridge():
+    src = (ROOT / 'lam01-backup/stm32f071-a.bin').read_bytes()
+    require(sha(src) == STM_HASH and src == (ROOT / 'lam01-backup/stm32f071-b.bin').read_bytes(),
+            'STM32 backup mismatch')
+    code = (OUT / 'bridge.bin').read_bytes()
+    names = symbols('bridge')
+    image = bytearray(src)
+    require(0 < len(code) < 2048 and src[0x7000:0x7800] == b'\xff'*2048, 'Bridge space')
+    image[0x7000:0x7000+len(code)] = code
+    for pc, (name, old) in HOOKS.items():
+        dest = names[name]-0x08000000
+        require(0x7000 <= dest < 0x7000+len(code) and src[pc:pc+4] == thumb_bl(pc, old), name)
+        image[pc:pc+4] = thumb_bl(pc, dest)
+    return bytes(image)
+
+
+def checksum(bt):
+    words = list(struct.unpack('<%dI' % (len(bt)//4), bt))
+    words[3] = 0x5f0a6c39
+    return sum(words) & 0xffffffff
+
+
+def seed(data, key):
+    stock = factory()
+    validate(data, stock)
+    require(data[0x500000:0x500008] == b'LAM01V2\0' and not any(data[SCRATCH]), 'Need v2 artwork and free journal')
+    bt = bytearray(data[START:STOP])
+    code = (OUT/'service.bin').read_bytes()
+    require(len(key) == 32 and 0 < len(code) <= 0x3fc0 and bt[0x4000:0x8000] == bytes([255])*0x4000
+            and symbols('service')['start'] == 0x80404000, 'BT1 layout')
+    require(checksum(bt) == struct.unpack_from('<I',bt,12)[0] == 0x8a775477
+            and bt[0x85b4:0x85b8] == bytes.fromhex('db1200eb'), 'BT1 revision')
+    bt[0x4000:0x4000+len(code)] = code
+    bt[0x7fc0:0x7fe0] = key
+    struct.pack_into('<I',bt,0x85b4,0xeb000000 | (((0x4000-0x85bc)//4)&0xffffff))
+    struct.pack_into('<I',bt,12,checksum(bt))
+    return data[:START]+bt+data[STOP:]
+
+
+def collect(data):
+    return b''.join(data[i:i+SECTOR] for i in ORDER)
+
+
+def tag(key, data):
+    return hashlib.blake2s(data, key=key).digest()
+
+
+def package(source, target, key, *, apply=False):
+    """Both inputs are ordinary v1 build images, before BT1 installation."""
+    stock = factory()
+    for data in (source, target):
+        validate(data, stock)
+        require(data[0x500000:0x500008] == b'LAM01V2\0', 'Expected dashboard artwork')
+    require(set(changes(source, target)) <= set(ORDER), 'UART updates only the application, keep artwork unchanged')
+    content = b'AMJ1'+tag(key, collect(source))+struct.pack('<I',int(apply))+bytes(24)+collect(target)
+    return content+tag(key,content)
+
+
+def frames(packet):
+    require(len(packet) == 18*4096+96, 'Wrong packet length')
+    for seq,offset in enumerate(range(0,len(packet),256)):
+        frame = struct.pack('<H256s',seq,packet[offset:offset+256])
+        yield frame+struct.pack('<H',binascii.crc_hqx(frame,0xffff))
+
+
+def transactions(packet, apply):
+    if packet is None:
+        yield b'\xff\xff',0x6001
+        return
+    for index,f in enumerate(frames(packet)):
+        yield f, index+1 if index<288 else 0x6000
+    yield (b'AMW1',0x6002) if apply else (b'AMX1',0x6001)
+
+
+def direct(port, tx):
+    import serial
+    with serial.Serial(port,9600,timeout=0.15,write_timeout=2,exclusive=True) as link:
+        link.reset_input_buffer()
+        for _ in range(80):
+            link.write(b'AMU1')
+            if link.read(4) == b'LA\0\0':
+                break
+        else:
+            raise RuntimeError('No boot receiver handshake')
+        for data,expected in tx:
+            link.timeout = 45 if expected>=0x6000 else 3
+            if link.write(data)!=len(data) or link.read(4)!=struct.pack('<2sH',b'LA',expected):
+                raise RuntimeError(f'Missing acknowledgment {expected:#x}. Check device before retrying')
+
+
+def script(tx):
+    text = (ROOT/'uart/mailbox.tcl').read_text() + '\n'
+    image=bridge()
+    for pos in [*HOOKS, *range(0x7000,0x7800,4)]:
+        if pos in HOOKS:
+            for n in (pos,pos+2):
+                value=struct.unpack_from('<H',image,n)[0]
+                text+=f'check_word {0x8000000+n:#x} 16 {value:#x}\n'
+        else:
+            word=struct.unpack_from('<I',image,pos)[0]
+            text+=f'check_word {0x8000000+pos:#x} 32 {word:#x}\n'
+    text+='wait_boot\n'
+    for data,expected in tx:
+        words = struct.unpack('<%dI'%((len(data)+3)//4), data+bytes(-len(data)%4))
+        text += 'send_frame %d {%s} 0x%08x\n'%(len(data),' '.join(hex(v) for v in words),expected<<16|0x414c)
+    return text+'echo LAM01_UART_OK\n'
+
+
+def swd(tx):
+    tools=ROOT/'.tools/openocd/usr'
+    serial=os.getenv('LAM01_DAP_SERIAL')
+    if not serial and (ROOT/'stm32_read.py').exists():
+        from stm32_read import SERIAL
+        serial=SERIAL
+    require(serial,'Set LAM01_DAP_SERIAL to the probe serial')
+    serials=[f.with_name('serial').read_text().strip() for f in Path('/sys/bus/usb/devices').glob('*/idVendor')
+             if f.read_text().strip()=='0d28' and f.with_name('idProduct').read_text().strip()=='0204']
+    require(serials==[serial], 'Expected only the configured NanoDAP')
+    with tempfile.TemporaryDirectory(dir=OUT) as folder:
+        path=Path(folder)/'send.tcl'
+        path.write_text(script(tx))
+        cmd=['openocd']
+        env=os.environ.copy()
+        if (tools/'bin/openocd').exists():
+            cmd=[tools/'bin/openocd','-s',tools/'share/openocd/scripts']
+            env['LD_LIBRARY_PATH']=str(tools/'lib/x86_64-linux-gnu')
+        cmd+=['-f',ROOT/'uart/swd.cfg','-c','init; lam01_check','-f',path,'-c','shutdown']
+        # Never echo the Tcl payload or a dump of target memory to the console.
+        log=Path(folder)/'openocd.log'
+        with log.open('wb') as output, subprocess.Popen(cmd,cwd=folder,env=env,
+                stdout=output,stderr=subprocess.STDOUT) as proc:
+            try:
+                begin=time.monotonic()
+                armed=False
+                while proc.poll() is None:
+                    if not armed and b'LAM01: Armed.' in log.read_bytes():
+                        print('Armed. Press the meter power button now.',flush=True)
+                        armed=True
+                    if time.monotonic()-begin>420:
+                        raise TimeoutError('SWD bridge timeout. Check the meter before retrying.')
+                    time.sleep(0.1)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        lines=log.read_text(errors='replace').splitlines()
+        if proc.returncode or 'LAM01_UART_OK' not in lines or any('Error :' in x for x in lines):
+            raise RuntimeError('SWD bridge failed. '+ '\n'.join(x[:140] for x in lines
+                if 'LAM01:' in x or 'Error :' in x)[-600:])
+
+
+def audit(source):
+    """Report one-time bootstrap differences against archived inputs. No hardware."""
+    current=source.read_bytes()
+    validate(current,factory())
+    base=(OUT/'base.bin').read_bytes()
+    nor=seed(base,secret())
+    mcu=bridge()
+    manifest=(OUT/'SHA256SUMS').read_text().splitlines()
+    for path,blob in ((NOR,nor),(MCU,mcu),(OUT/'base.bin',base)):
+        require(path.read_bytes()==blob and sha(blob)+'  '+path.name in manifest,
+                'Rebuild required for '+path.name)
+    stock_mcu=(ROOT/'lam01-backup/stm32f071-a.bin').read_bytes()
+    print('Offline comparison only. Live chip contents are unknown.')
+    print('Expected prior NOR',sha(current))
+    for name,before,after,unit in [('NOR',current,nor,4096),('STM32',stock_mcu,mcu,2048)]:
+        offsets=[i for i in range(0,len(before),unit) if before[i:i+unit]!=after[i:i+unit]]
+        print(name,sha(after),len(offsets),'changed blocks of',unit,'bytes')
+        print(' '.join(hex(i) for i in offsets))
+
+
+def main():
+    os.umask(0o077)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action',choices=['build','audit','plan','probe','check','apply'])
+    parser.add_argument('--source',type=Path,help='Exact base dashboard installed, before adding UART service')
+    parser.add_argument('--target',type=Path,default=V1)
+    parser.add_argument('--confirm',help='Full SHA-256 printed by plan')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--swd',action='store_true',help='NanoDAP and UART bridge firmware')
+    mode.add_argument('--port',help='Direct TTL only with MCU UART electrically isolated')
+    args=parser.parse_args()
+    if args.action=='audit':
+        require(args.source is not None,'Specify --source with the prior ordinary NOR image')
+        audit(args.source)
+        return
+    if args.action=='build':
+        data=args.target.read_bytes()
+        require(sha(data)+'  '+args.target.name in args.target.with_name('AIR-METER-SHA256SUMS').read_text().splitlines(),
+                'Check dashboard manifest')
+        nor=seed(data,secret(True))
+        mcu=bridge()
+        lines=''
+        for path,blob in ((NOR,nor),(MCU,mcu),(OUT/'base.bin',data)):
+            path.write_bytes(blob)
+            lines+=sha(blob)+'  '+path.name+'\n'
+        (OUT/'SHA256SUMS').write_text(lines)
+        print(lines,end='')
+        return
+    packet=None
+    if args.action!='probe':
+        require(args.source is not None,'Specify --source with the archived base.bin')
+        src,target=args.source.read_bytes(),args.target.read_bytes()
+        if args.target.resolve()==V1.resolve():
+            require(sha(target)+'  '+V1.name in V1.with_name('AIR-METER-SHA256SUMS').read_text().splitlines(),
+                    'Dashboard manifest mismatch')
+        packet=package(src,target,secret(),apply=args.action=='apply')
+        print('Dashboard SHA-256',sha(target),'UART bytes',len(packet),flush=True)
+        if args.action=='plan':return
+        if args.action=='apply':
+            require(args.confirm==sha(target) and src!=target,'Require a changed target and exact --confirm digest')
+    require(args.swd or args.port,'Select --swd or --port')
+    tx=transactions(packet,args.action=='apply')
+    if args.swd:swd(tx)
+    else:direct(args.port,tx)
+    print('UART completed:',args.action)
+
+
+if __name__=='__main__':
+    main()

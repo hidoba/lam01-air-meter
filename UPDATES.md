@@ -1,6 +1,8 @@
 # Installing and updating Air Meter v1
 
-The display image can be programmed with an isolated GD25Q64C on an ESP32-S3 service adapter, or through the LAM01’s verified USB FEL path. The unit’s original Wi-Fi module handles its existing clock and pairing protocol. The dedicated service adapter provides the flash-writing path.
+For dashboard-only updates through the STM32, see the [experimental UART updater](uart/README.md). Its receiver and bridge require separate initial installation. Use the procedures below only with the ordinary images they support.
+
+The display image can be programmed with an isolated GD25Q64C on an ESP32-S3 service adapter, or through USB FEL once recovery has been verified on the assembled LAM01. The unit’s original Wi-Fi module handles its existing clock and pairing protocol. The dedicated service adapter provides the flash-writing path.
 
 ## ESP32-S3 service programmer
 
