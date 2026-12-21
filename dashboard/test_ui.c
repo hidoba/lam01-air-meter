@@ -48,8 +48,7 @@ static void demo(void){
         add(&s,q);
     }
     for(int i=0;i<31;i++)advance_motion(&s,8);
-    s.theme=1;draw(&s);save("dashboard/build/day-demo.bmp");
-    s.theme=2;draw(&s);save("dashboard/build/night-demo.bmp");
+    draw(&s);save("dashboard/build/pixel-demo.bmp");
     draw_power(&s,0,256);save("dashboard/build/boot-demo.bmp");
     draw_power(&s,1,256);save("dashboard/build/shutdown-demo.bmp");
 }
@@ -85,6 +84,24 @@ int main(int argc,char**argv){
     }
     assert(s.first==1&&s.end==CAP);
     assert(s.window==4);draw(&s);
+    unsigned peak=0,gap=0;
+    for(unsigned i=0;i<432;i++)peak|=s.columns[i].high==305;
+    assert(peak);
+    assert(s.batches[(1211/SAMPLE_BATCH)%SAMPLE_BATCHES][PM].gap);
+    Sample newest=s.ring[s.count%CAP];
+    newest.v[GAS]=990;replace_latest(&s,newest);draw(&s);
+    assert(s.columns[431].high==990);
+    newest.v[GAS]=4;replace_latest(&s,newest);
+    for(unsigned i=0;i<3;i++)advance_motion(&s,5);
+    const u8*strip=draw_strip(&s);
+    assert(strip[0]=='B'&&strip[1]=='M');
+    draw_motion(&s);
+    for(int j=0;j<STRIP_H;j++){
+        const u8*line=s.bmp+HEADER+3*((H-STRIP_Y-STRIP_H+j)*W+STRIP_X);
+        gap|=memcmp(line,strip+HEADER+j*STRIP_W*3,STRIP_W*3)!=0;
+    }
+    assert(!gap);
+
     tap(54,150);assert(s.cursor==1&&s.history);
     add(&s,a);assert(s.first==2&&!s.cursor&&s.end==CAP+1);
     tap(727,22);tap(739,65);assert(s.window==0);
@@ -97,7 +114,7 @@ int main(int argc,char**argv){
     add(&s,edge);draw(&s);
     for(int i=0;i<5;i++){
         tap(730,22);tap(735,65+40*i);assert((int)s.window==i);
-        tap(598,22);draw(&s);advance_motion(&s,8);draw_motion(&s);
+        draw(&s);advance_motion(&s,5);draw_motion(&s);
     }
     if(argc>2){
         init(&s);if(assets)artwork_attach(&s,assets);

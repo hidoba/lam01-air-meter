@@ -30,6 +30,9 @@ class Melis:
     self.sent=[]
     self.capture=None
     self.screens=0
+    self.strips=0
+    self.reject_strip=False
+    self.presented=bytearray(1152054)
     self.layers=[]
     self.windows=[]
     def intercept(addr,cb):
@@ -46,9 +49,21 @@ class Melis:
         assert 2000000<size<0x300000
         return 0x200000
     def bmp(ptr,x,y,_):
-        assert x==y==0 and self.word(ptr+18)==800 and self.word(ptr+22)==480
+        w,h=self.word(ptr+18),self.word(ptr+22)
         self.screens+=1
-        self.capture=ptr
+        if (w,h)==(800,480):
+            assert (x,y)==(0,0)
+            self.presented[:]=u.mem_read(ptr,1152054)
+            self.capture=ptr
+            return 0
+        assert (x,y,w,h)==(500,47,300,426)
+        self.strips+=1
+        if self.reject_strip:return 1
+        strip=u.mem_read(ptr,54+3*w*h)
+        for j in range(h):
+            dst=54+3*((480-y-h+j)*800+x)
+            self.presented[dst:dst+3*w]=strip[54+j*3*w:54+(j+1)*3*w]
+        return 0
     # Execute both stock command wrappers. Only intercept the real write,
     # slib memset and the one-tick OS delay after the send.
     def uart(ptr,size,n,_):
@@ -125,7 +140,7 @@ class Melis:
  def tap(self,x,y):
     for k in (0x80,0x81):self.msg(6,k,(y<<16)|x)
  def save(self,name):
-    frm=self.u.mem_read(self.capture,1152054)
+    frm=self.presented
     assert frm[:2]==b'BM'
     (B/name).write_bytes(frm)
 def test(extended,assets):
@@ -145,12 +160,10 @@ def test(extended,assets):
     arm.msg(0)
     poll=bytes.fromhex('55 aa 01 44 bb')
     assert arm.sent==[poll]
-    arm.msg(0x13,0x13)
-    for _ in range(7):arm.msg(0x13,0x13)
+    for _ in range(5):arm.msg(0x13,0x13)
     arm.save('emulated-startup.bmp')
-    for _ in range(10):
-        arm.rx(m.poll())
-        arm.msg(0x13,0x13)
+    # Finish the boot hold and align the timer to the first status poll.
+    for _ in range(15):arm.msg(0x13,0x13)
     # Clear the initialization read before the controlled sample sequence.
     arm.u.mem_write(0x200008,b'\0'*20)
     arm.sent.clear()
@@ -163,11 +176,22 @@ def test(extended,assets):
         pkt=m.poll()
         arm.rx(pkt)
         assert arm.word(0x10201c)==15+i and arm.word(0x10200c)==32-i
-        while arm.word(0x200008)<i+1:
+        for _ in range(21):
+            if arm.word(0x200008)>=i+1:break
             arm.msg(0x13,0x13)
+        assert arm.word(0x200008)==i+1
     assert arm.word(0x200008)==3
     assert arm.sent.count(bytes.fromhex('55 aa 02 01 0f 44 bb'))==1
+    before=arm.strips
+    arm.msg(0x13,0x13)
+    assert arm.strips==before+1
     arm.save('emulated.bmp' if extended else 'stock-stm.bmp')
+    # A rejected partial blit switches to a full bitmap.
+    arm.reject_strip=True
+    arm.msg(0x13,0x13)
+    assert arm.strips==before+2
+    arm.msg(0x13,0x13)
+    assert arm.strips==before+2
     arm.tap(250,110)
     assert arm.word(0x200018)==1
     arm.tap(227,22)
@@ -175,14 +199,14 @@ def test(extended,assets):
     arm.tap(34,22)
     arm.tap(460,318)
     arm.tap(460,318)
-    for _ in range(13):arm.msg(0x13,0x13)
+    for _ in range(20):arm.msg(0x13,0x13)
     assert bytes.fromhex('55 aa 05 01 44 bb') in arm.sent
     arm.tap(201,318)
     arm.msg(0x2130,1)
     assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 15 44 bb')
     arm.save('emulated-shutdown.bmp')
     arm.msg(0x2130,0)
-    for _ in range(6):arm.msg(0x13,0x13)
+    for _ in range(8):arm.msg(0x13,0x13)
     assert arm.power==[1] and arm.sent[-1]==bytes.fromhex('55 aa 02 01 14 44 bb')
     arm.msg(1)
     assert arm.ctx==0

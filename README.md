@@ -2,16 +2,22 @@
 
 A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
 
-![Light dashboard with synthetic readings](dashboard/assets/dashboard-day.png)
+![Pixel Console dashboard with synthetic readings](dashboard/assets/dashboard-pixel.png)
 
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
-- Tap the clock to cycle between automatic, light and dark themes. Automatic mode uses light mode from 07:00 to 20:00 when the monitor sends a time. Tap **Wi-Fi** for radio status and factory pairing.
+- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and factory pairing.
 - Plot segments use green, amber or red according to the plotted value. The PM2.5 boundaries are 5 and 15 µg/m³, CO₂ uses 800 and 1,200 ppm, and the HCHO channel uses 0.05 and 0.10 mg/m³. These are display bands for instantaneous readings.
-- Current readings drive the background motion. The renderer eases the animation speed toward the latest intensity. The PM2.5 effect stays behind the right-hand readings.
+- Current readings drive the motion in the right-hand panels. The PM2.5 particles stay in the tinted area, and the HCHO effect fills its tinted area behind both the title and the value.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
-[Dark dashboard](dashboard/assets/dashboard-night.png) · [Startup](dashboard/assets/public-startup.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+[Startup](dashboard/assets/public-startup.png) · [Shutdown](dashboard/assets/public-shutdown.png)
+
+## Rendering on ARM9
+
+The firmware draws motion on a 3 × 3 pixel grid and blits a 300 × 426 strip on animation ticks. Normal redraws still update the whole dashboard. Sixteen-sample summaries speed up long history redraws and preserve peaks and gaps. Touch movement is coalesced at the display timer so fast drags do not queue full renders.
+
+The animation timer targets 20 frames per second assuming a 100 Hz Melis tick. The emulator verifies the partial bitmap coordinates and full-frame fallback. The LCD transfer and achievable frame rate still need to be measured on the meter.
 
 ## Build
 

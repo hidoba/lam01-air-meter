@@ -9,9 +9,7 @@ glyphs=[]
 with (out/'font.h').open('w') as f:
     print('/* Lato font, see FONT-LICENSE.txt. Auto-generated. */',file=f)
     regular=' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-+:.%/µ³₂()'
-    numeric=' 0123456789-.'
-    for size,weight,chars in [(16,'Bold',regular),(24,'Bold',regular),(42,'Bold',numeric),
-                              (27,'Heavy',regular),(85,'Heavy',numeric)]:
+    for size,weight,chars in [(16,'Bold',regular),(24,'Bold',regular),(27,'Heavy',regular)]:
         font=ImageFont.truetype('/usr/share/fonts/truetype/lato/Lato-'+weight+'.ttf',size)
         for j,c in enumerate(chars):
             mask,(x,y)=font.getmask2(c,mode='L',anchor='ls')
@@ -29,7 +27,7 @@ with (out/'font.h').open('w') as f:
     print('};\nstatic const struct glyph fallback_glyphs[]={',file=f)
     for r in fallback:print('{'+','.join(map(str,r))+'},',file=f)
     print('};',file=f)
-assert len(regular)==74 and len(numeric)==13 and len(bitmap)<65536
+assert len(regular)==74 and len(bitmap)<65536
 raw_glyphs=b''.join(struct.pack('<HbbBBBx',*g) for g in glyphs)
 (out/'font.dat').write_bytes(raw_glyphs+bitmap+bytes(len(bitmap)%2))
 print('Glyphs:',len(glyphs),'bytes:',len(bitmap))

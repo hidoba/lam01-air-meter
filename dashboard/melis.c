@@ -11,6 +11,7 @@ typedef struct {
     u8 *art;
     u32 art_size;
     unsigned startup, shutdown, finishing, poll_ticks;
+    int partial,dirty;
 } Window;
 typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
 /* Reuse the retired purifier layout table. Only the old d958 accessor pointed here. */
@@ -41,23 +42,32 @@ __attribute__((used)) int receive(const u8 *p,u32 n){
     }
     return receive_old(p,n);
 }
-static void present(Window*w){
+/* Stock Orange BMP blitting takes pixel coordinates and the bitmap dimensions. */
+enum { FRAME_TICKS=5, STATUS_TICKS=100, START_TICKS=140, POWER_TICKS=40 };
+static u32 present(Window*w,const u8*bmp,unsigned x,unsigned y){
     ONE(0x114,w->attr->layer);
     ONE(0x1f0,0);
-    THREE(0x240,w->screen.bmp,0,0);
+    return THREE(0x240,bmp,x,y);
 }
 static void render(Window*w,int full){
     if(!w||!w->attr||!w->attr->layer)return;
     Screen*s=&w->screen;
     if(w->shutdown){
-        unsigned fade=w->finishing?(w->shutdown>32?256:w->shutdown*8):256;
+        unsigned fade=w->finishing?256*w->shutdown/POWER_TICKS:256;
         draw_power(s,1,fade);
     }else if(w->startup){
-        unsigned age=144-w->startup;
+        unsigned age=START_TICKS-w->startup;
         draw_power(s,0,age<24?age*256/24:256);
     }else if(full)draw(s);
-    else draw_motion(s);
-    present(w);
+    else{
+        if(w->partial){
+            const u8 *strip=draw_strip(s);
+            if(present(w,strip,STRIP_X,STRIP_Y)==0)return;
+            w->partial=0;
+        }
+        draw_motion(s);
+    }
+    present(w,s->bmp,0,0);
 }
 static void load_art(Window*w){
     void *f=((void*(*)(const char*,const char*))0x20bd0u)("d:\\res\\boot_ui\\airmeter.dat","rb");
@@ -89,7 +99,7 @@ static void tick(Window*w){
             Sample prev=s->ring[s->count%CAP];
             // Fill brief missed intervals. A large clock correction starts a new segment.
             if(prev.clock>=631152000u && q.clock!=prev.clock+1){
-                if(q.clock==prev.clock){s->ring[s->count%CAP]=q;goto request;}
+                if(q.clock==prev.clock){replace_latest(s,q);goto request;}
                 unsigned missing=q.clock-prev.clock-1;
                 if(missing>60)missing=1;
                 prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
@@ -121,13 +131,14 @@ __attribute__((used)) int scene(Msg*m){
         if(!w)return -1;
         w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
         w->art=0;w->art_size=0;
-        w->startup=144;w->shutdown=0;w->finishing=0;w->poll_ticks=0;
+        w->startup=START_TICKS;w->shutdown=0;w->finishing=0;w->poll_ticks=0;
+        w->partial=1;w->dirty=0;
         w->screen.clock_fixed=1;
         load_art(w);
         TWO(0x74,win,w);
         TWO(0x10c,attr->layer,0);
         ONE(0x13c,attr->layer);
-        ((void(*)(u32,u32))0xeb50u)(win,8);
+        ((void(*)(u32,u32))0xeb50u)(win,FRAME_TICKS);
         poll();render(w,1);return 0;
     }
     Window*w=(Window*)ONE(0x70,win);
@@ -149,9 +160,9 @@ __attribute__((used)) int scene(Msg*m){
             if(ONE(0xac,0)!=win)ONE(0xa8,win);
             gesture(s,0,x,y);break;
         case 0x82:
-            if(x-s->lastx>5||s->lastx-x>5){gesture(s,1,x,y);s->lastx=x;render(w,1);}break;
+            if(x!=s->lastx){gesture(s,1,x,y);s->lastx=x;if(s->dragging==2)w->dirty=1;}break;
         case 0x81:case 0x89:
-            gesture(s,2,x,y);render(w,1);break;
+            gesture(s,2,x,y);w->dirty=0;render(w,1);break;
         }
         return 0;
     }
@@ -159,23 +170,27 @@ __attribute__((used)) int scene(Msg*m){
         if(m->key==0x13){
             if(w->shutdown){
                 if(w->finishing==1){
-                    w->shutdown=w->shutdown>8?w->shutdown-8:1;
-                    render(w,1);
-                    if(w->shutdown==1){
-                        w->finishing=2;
+                    w->shutdown=w->shutdown>FRAME_TICKS?w->shutdown-FRAME_TICKS:0;
+                    if(!w->shutdown){
+                        w->shutdown=1;w->finishing=2;render(w,1);
                         (*(void(*volatile*)(int))0xe1700004u)(1);
                         command(2,1,0x14);
-                    }
+                    }else render(w,1);
                 }
                 return 0;
             }
-            w->poll_ticks+=8;
-            int sampled=w->poll_ticks>=100;
-            if(sampled){w->poll_ticks-=100;tick(w);}
-            advance_motion(s,8);
-            int starting=w->startup!=0;
-            if(starting)w->startup=w->startup>8?w->startup-8:0;
-            if(starting||sampled||(!s->dragging&&!s->popup))render(w,starting||sampled);
+            w->poll_ticks+=FRAME_TICKS;
+            int sampled=w->poll_ticks>=STATUS_TICKS;
+            if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);}
+            if(w->startup){
+                w->startup=w->startup>FRAME_TICKS?w->startup-FRAME_TICKS:0;
+                if(w->startup>=START_TICKS-25||!w->startup)render(w,1);
+                return 0;
+            }
+            advance_motion(s,FRAME_TICKS);
+            int full=sampled||w->dirty;
+            w->dirty=0;
+            if(full||(s->count&&!s->dragging&&!s->popup))render(w,full);
         }
         return 0;
     case 0x2130:
@@ -186,7 +201,7 @@ __attribute__((used)) int scene(Msg*m){
             render(w,1);
             command(2,1,0x15);
         }else if(m->key==0&&w->shutdown){
-            if(!w->finishing){w->finishing=1;w->shutdown=48;}
+            if(!w->finishing){w->finishing=1;w->shutdown=POWER_TICKS;}
         }
         return 0;
     case 0x2112:return 0; // the timer owns all status requests

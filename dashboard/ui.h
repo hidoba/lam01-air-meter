@@ -9,19 +9,34 @@ typedef unsigned int u32;
 #define MISS 65535
 #define HEADER 54
 #define PIXELS (W*H*3)
+#define STRIP_X 500
+#define STRIP_Y 47
+#define STRIP_W (W-STRIP_X)
+#define STRIP_H 426
+#define TILE 3
+#define TILE_COLUMNS (STRIP_W/TILE)
+#define MURAL_ROWS (STRIP_H/TILE)
+#define SAMPLE_BATCH 16
+#define SAMPLE_BATCHES ((CAP+SAMPLE_BATCH-1)/SAMPLE_BATCH+1)
 enum {PM,CO2,GAS};
 typedef struct { u32 clock; u16 v[3],fine,coarse; } Sample;
+typedef struct { u16 low,high,first,last; u8 gap; } Bucket;
 typedef struct {
     unsigned count,end,first,window,history,cursor;
     int startx,starty,lastx,dragging;
     unsigned startend;
     int wifi,popup,pair,stale,fullclock,preview;
     unsigned clock,motion[3];
-    int clock_valid,clock_fixed,theme,intensity[3];
+    int clock_valid,clock_fixed,intensity[3];
+    int clipped,art_grade[3];
     const u8 *font;
-    const u16 *splash;
+    const u16 *splash,*mural;
     Sample ring[CAP];
     u8 bmp[HEADER+PIXELS];
+    u8 strip[HEADER+STRIP_W*STRIP_H*3];
+    Bucket batches[SAMPLE_BATCHES][3];
+    Bucket columns[432];
+    u32 tiles[3][46][TILE_COLUMNS];
 } Screen;
 void init(Screen *);
 int artwork_valid(const u8 *data,unsigned size);
@@ -29,8 +44,10 @@ void artwork_attach(Screen *,const u8 *data);
 void draw_power(Screen *,int off,unsigned brightness);
 void draw(Screen *);
 void draw_motion(Screen *);
+const u8 *draw_strip(Screen *);
 void advance_motion(Screen *,unsigned ticks);
 void add(Screen *,Sample);
+void replace_latest(Screen *,Sample);
 void gesture(Screen *,int event,int x,int y);
 u32 stamp(int y,int m,int d,int h,int min,int s);
 int decode(Sample *,const u8 *,int,int *,int *);

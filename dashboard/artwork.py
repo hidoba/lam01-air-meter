@@ -34,13 +34,17 @@ def generic(power_off):
 
 
 def encode(image):
-    if image.size != (W, H):
-        raise ValueError(f'Expected an {W} by {H} image')
-    packed = bytearray(W * H * 2)
+    packed = bytearray(image.width * image.height * 2)
     source = image.convert('RGB').tobytes()
     for i, (r, g, b) in enumerate(zip(source[0::3],source[1::3],source[2::3])):
         struct.pack_into('<H', packed, 2 * i, ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
     return packed
+
+
+def mural():
+    # One sample per 3×3 LCD tile. The same source pixels appear in the splash.
+    source = Image.open(ROOT / 'dashboard/assets/glitch-sky.png').convert('RGB')
+    return source.crop((91, 19, 191, 161))
 
 
 def main():
@@ -52,11 +56,15 @@ def main():
     for mode in ('startup', 'shutdown'):
         image = (Image.open(ROOT / '.private' / (mode+'.png')) if args.personal
                  else generic(mode=='shutdown'))
+        if image.size != (W, H):
+            raise ValueError(f'Expected an {W} by {H} image')
         batch.append(encode(image))
         if not args.personal:
             image.save(BUILD / f'public-{mode}.png')
     dest = BUILD / ('artwork-personal.dat' if args.personal else 'artwork-public.dat')
-    dest.write_bytes(b'LAM01V1\0'+struct.pack('<2I', len(fonts), W*H*2)+fonts+b''.join(batch))
+    tiles = encode(mural())
+    dest.write_bytes(b'LAM01V2\0'+struct.pack('<3I', len(fonts), W*H*2, len(tiles))
+                     +fonts+b''.join(batch)+tiles)
     print(dest.relative_to(ROOT), dest.stat().st_size, 'bytes')
 
 

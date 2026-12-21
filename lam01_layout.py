@@ -14,7 +14,7 @@ TABLE_END = 0x27758
 
 
 def install_artwork(image, asset):
-    if not (asset and len(asset) <= ART_LIMIT - ART_START and asset.startswith(b'LAM01V1\0')):
+    if not (asset and len(asset) <= ART_LIMIT - ART_START and asset[:8] in (b'LAM01V1\0',b'LAM01V2\0')):
         raise ValueError('Invalid dashboard artwork')
     if any(image[ART_START:ART_LIMIT]) or any(image[NEW_SOUND:TABLE_END]):
         raise ValueError('Unexpected data in dashboard resource space')

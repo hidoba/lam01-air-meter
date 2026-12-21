@@ -50,10 +50,17 @@ def validate(data, stock, *, damaged=False):
             raise ValueError('Changes outside the dashboard sectors')
         return
     baseline = stock
-    if data[ART_START:ART_START+8] == b'LAM01V1\0':
+    artwork_type = data[ART_START:ART_START+8]
+    if artwork_type in (b'LAM01V1\0', b'LAM01V2\0'):
         n, = struct.unpack_from('<I',data,ART_ENTRY+4)
         fonts, frame = struct.unpack_from('<2I',data,ART_START+8)
-        if not 16 < n <= ART_LIMIT-ART_START or frame!=800*480*2 or n!=16+fonts+2*frame:
+        header, tiles = 16, 0
+        if artwork_type == b'LAM01V2\0':
+            header = 20
+            tiles, = struct.unpack_from('<I',data,ART_START+16)
+            if tiles != 100*142*2:
+                raise ValueError('Invalid dashboard tile dimensions')
+        if not header < n <= ART_LIMIT-ART_START or frame!=800*480*2 or n!=header+fonts+2*frame+tiles:
             raise ValueError('Invalid firmware resource length')
         baseline = bytearray(stock)
         install_artwork(baseline,data[ART_START:ART_START+n])
