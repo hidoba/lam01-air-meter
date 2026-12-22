@@ -350,6 +350,17 @@ static void check_stalled_recovery(void){
         assert(s.count>provisional&&s.ring[1].v[PM]==17);
         for(unsigned n=4;n<=provisional;n++)assert(s.ring[n].v[PM]==MISS);
     }
+    for(int missing=1;missing<=20;missing++){
+        init(&s);s.clock_fixed=s.fullclock=1;
+        Sample q={stamp(2026,1,1,12,0,0),{60,700,5},0,0,0};
+        for(int i=0;i<10;i++){q.clock++;add(&s,q);}
+        s.stale=1;q.v[PM]=MISS;
+        for(int i=0;i<missing;i++)add(&s,q);
+        s.stale=0;q.v[PM]=1;add(&s,q);
+        q.clock++;add(&s,q);
+        Bucket *b=&s.batches[0][PM];
+        assert(s.count==11&&b->last==PLOT_SCALE&&b->gap);
+    }
     for(int repeats=2;repeats<=24;repeats++){
         init(&s);s.clock_fixed=s.fullclock=1;
         Sample q={stamp(2026,1,1,12,0,0),{17,700,5},0,0,0};

@@ -154,7 +154,12 @@ void add(Screen*s,Sample q){
             // resumed clock. Replace the overlapping provisional tail only.
             unsigned ahead=prev.clock-q.clock;
             if(q.clock>s->minute&&ahead<60&&ahead<=s->count-s->first){
-                s->count-=ahead;
+                // Move any observed gap to the resumed reading. Otherwise
+                // the average would reach across lost replies after rewind.
+                while(ahead--){
+                    if(s->ring[s->count%CAP].flags==AFTER_GAP)q.flags=AFTER_GAP;
+                    s->count--;
+                }
                 elapsed=0;
             }
             s->polls=q.clock==s->minute?2:1;

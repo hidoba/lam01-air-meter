@@ -24,7 +24,7 @@ with (out/'font.h').open('w') as f:
     # The normal artwork resource still carries all three antialiased sizes.
     fallback=[]
     mono=bytearray()
-    emergency=ImageFont.truetype('/usr/share/fonts/truetype/lato/Lato-Bold.ttf',13)
+    emergency=ImageFont.truetype('/usr/share/fonts/truetype/lato/Lato-Bold.ttf',12)
     for c in regular:
         mask,(x,y)=emergency.getmask2(c,mode='L',anchor='ls')
         w,h=mask.size
