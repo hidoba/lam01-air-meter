@@ -68,13 +68,19 @@ static void check_scale_and_motion(int preview){
     for(int i=0;i<61;i++)add(&s,zero);
     draw(&s);
     assert(pixel(485,175)==0x69f7b7);
-    const int ppm[]={800,801,1499,1500};
-    const unsigned color[]={0x69f7b7,0xffdc79,0xffdc79,0xff586d};
-    for(int i=0;i<4;i++){
+    const int ppm[]={800,801,805,1499,1500};
+    const unsigned color[]={0x69f7b7,0xffdc79,0xffdc79,0xffdc79,0xff586d};
+    for(int big=0;big<2;big++)for(int i=0;i<5;i++){
+        zero.v[CO2]=big?2400:ppm[i];
+        for(int j=0;j<20;j++)add(&s,zero);
         zero.v[CO2]=ppm[i];
-        for(int j=0;j<10;j++)add(&s,zero);
+        for(int j=0;j<60;j++)add(&s,zero);
         draw(&s);
-        assert(pixel(485,319-(ppm[i]-400)*118/1200)==color[i]);
+        int range=(big?2600:1600)-400;
+        int y=319-(ppm[i]-400)*118/range;
+        if(ppm[i]>800 && y==319-400*118/range)y--;
+        if(ppm[i]==1499 && y==319-1100*118/range)y++;
+        assert(pixel(485,y)==color[i]&&pixel(350,y)==color[i]);
     }
 }
 static void check_averages(void){

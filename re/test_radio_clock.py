@@ -1,6 +1,9 @@
 """Replay a live offline-radio result through the actual shared USART interrupt."""
 import datetime
 import struct
+import subprocess
+import os
+import tempfile
 from zoneinfo import ZoneInfo
 from extract import ROOT
 from protocol import clock, radio
@@ -42,6 +45,17 @@ def check():
         assert cpu.u.mem_read(0x40002800, 8) == struct.pack('<II', 0x165959 if cet else 0x235959, 0x284229)
         print(image, 'valid time, offline sentinel, leap-day recovery passed')
         if cet:
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = tmp+'/packet'
+                subprocess.run(['g++','-std=c++17',ROOT/'dashboard/clock/test.cpp','-o',exe],check=True)
+                packets = subprocess.check_output([exe,'seasons'],env=dict(os.environ,TZ='UTC-8'))
+                for i, month in enumerate((1,7)):
+                    packet = packets[i*20:i*20+20]
+                    assert packet == clock(datetime.datetime(2026,month,1,20))
+                    assert deliver(cpu, packet) == 3
+                    assert cpu.u.mem_read(R+0x854,3) == bytes([13+i,0,0])
+                    cpu.call(0x529c)
+                print('ESP32 encoder through CET bridge passed in winter and summer')
             for base in [(2026,1,1), (2028,3,1), (2026,3,29), (2026,10,25),
                          (2029,3,25), (2029,10,28), (2029,3,31), (2026,7,1)]:
                 for hour in range(24):

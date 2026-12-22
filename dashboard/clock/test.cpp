@@ -1,8 +1,9 @@
 #include "src/packet.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
-int main(){
+int main(int argc, char **){
     uint8_t bytes[20];
     tm t={};
     assert(clockPacket(t,bytes)==0);
@@ -10,5 +11,15 @@ int main(){
     assert(clockPacket(t,bytes)==20 && bytes[17]==7);
     t.tm_wday=1;
     assert(clockPacket(t,bytes)==20);
-    assert(std::fwrite(bytes,1,20,stdout)==20);
+    if(argc==1){
+        assert(std::fwrite(bytes,1,20,stdout)==20);
+        return 0;
+    }
+    // Noon UTC on January 1 and July 1, expressed in the WT1 wire zone.
+    for(time_t utc : {time_t(1767268800),time_t(1782907200)}){
+        tm wire={};
+        assert(localtime_r(&utc,&wire));
+        assert(clockPacket(wire,bytes)==20);
+        assert(std::fwrite(bytes,1,20,stdout)==20);
+    }
 }

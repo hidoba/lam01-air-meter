@@ -179,6 +179,8 @@ The ESP32 stages the allowed sectors, verifies the full current and planned imag
 
 The optional `dashboard/clock` build preloads the configured network when the ignored clock credentials header is present. Add a POSIX `tz` setting to the local JSON file for the desired timezone. The default is UTC. Learn the UART wiring and isolation requirements in the [clock notes](RE.md#optional-esp32-clock). Clock output defaults to disarmed on every boot, including with saved credentials. Send USB `ARM` after isolating the stock transmitter. Only an explicit `-DCLOCK_ARM_GPIO4=1` build with saved network credentials accepts a grounded GPIO4 at boot as authorization. Switching the service programmer back to AP provisioning removes the generated clock header for subsequent builds. Keep the time-source TX isolated from the original Wi-Fi module's TX.
 
+**Match the clock to the bridge.** A bridge built with `WT1_CET=1` expects UTC+8 all year and applies Central European seasonal changes itself. Set `"tz": "UTC-8"` in the local network JSON and regenerate the clock header before building. POSIX zone offsets use the opposite sign. For a build without saved credentials set `CLOCK_TZ` to the same string. With the default bridge, send the desired local time directly.
+
 ## USB FEL and recovery
 
 **Bench result.** The UBOOT pads did not enumerate reliably on the assembled meter. The meter restarted until the PC cable was disconnected. See the [USB test log](LAM01-hardware.md#uboot-connector-test-with-the-nor-installed). Keep that cable disconnected for normal use.

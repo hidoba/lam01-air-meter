@@ -333,10 +333,12 @@ static const char *const grades[]={"GOOD","MEDIUM","BAD",""};
 #define CONSOLE_MUTED 0xb6b9ed
 #define CONSOLE_ACCENT 0x9183ff
 
+static int plot_grade(int row,int v){
+    if(v<=lower[row]*PLOT_SCALE)return 0;
+    return v>upper[row]*PLOT_SCALE-(row==CO2)?2:1;
+}
 static int grade(int sensor,int value){
-    if(value==MISS)return 3;
-    if(value<=lower[sensor])return 0;
-    return (sensor==CO2?value>=upper[sensor]:value>upper[sensor])?2:1;
+    return value==MISS?3:plot_grade(sensor,value*PLOT_SCALE);
 }
 static int strength(int sensor,int value){
     if(value==MISS)return 0;
@@ -482,6 +484,14 @@ static int chart_height(int row){return row==GAS?100:118;}
 static int map_y(int n,int lo,int hi,int y,int h){
     return y+h-(clamp(n,lo,hi)-lo)*h/(hi-lo);
 }
+// Keep points on the correct side when two grades share a pixel.
+static int trace_y(int row,int v,int floor,int ceiling,int good,int bad){
+    int top=chart_top(row),y=map_y(v,floor,ceiling,top,chart_height(row));
+    int band=plot_grade(row,v);
+    if(!band)return y;
+    if(band==2)return max(top,min(y,bad-1));
+    return max(bad,min(y,good-1));
+}
 static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad,int low,int high){
     int peak=min(a,b),trough=max(a,b);
     int first=max(y,min(low,peak-1));
@@ -599,8 +609,7 @@ static void chart(Screen*s,int row){
         int xx=X+column;
         int peak=b->high,trough=b->low,entry=b->first,last=b->last,gap=b->gap;
         if(last<0){if(gap)connected=0;continue;}
-        int start_y=map_y(entry,floor,ceiling,top,h);
-        if(row==CO2&&entry<upper[row]*PLOT_SCALE)start_y=max(start_y,bad);
+        int start_y=trace_y(row,entry,floor,ceiling,good,bad);
         if(connected&&!gap&&xx>px){
             int yy=py;
             for(int x=px+1;x<xx;x++){
@@ -609,8 +618,7 @@ static void chart(Screen*s,int row){
             }
             start_y=yy;
         }
-        py=map_y(last,floor,ceiling,top,h);
-        if(row==CO2&&last<upper[row]*PLOT_SCALE)py=max(py,bad);
+        py=trace_y(row,last,floor,ceiling,good,bad);
         trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,floor,ceiling,top,h),map_y(trough,floor,ceiling,top,h));
         px=xx;connected=!gap;
     }
@@ -619,9 +627,8 @@ static void chart(Screen*s,int row){
         int x=s->cursor?X+((int)s->cursor-st)*P/span:X+P;
         if(s->cursor)rect(s,x,top,1,h+1,ink);
         int v=plot_value(s,s->cursor?s->cursor:s->end,row);
-        int y=map_y(v,floor,ceiling,top,h);
-        if(row==CO2&&v<upper[row]*PLOT_SCALE)y=max(y,bad);
-        u32 dot=pal[v<=lower[row]*PLOT_SCALE?0:v>upper[row]*PLOT_SCALE-(row==CO2)?2:1];
+        int y=trace_y(row,v,floor,ceiling,good,bad);
+        u32 dot=pal[plot_grade(row,v)];
         rect(s,x-4,y-4,9,9,mix(PLOT_BG,dot,71));
         rect(s,x-2,y-2,5,5,dot);
     }else if(!s->count){
