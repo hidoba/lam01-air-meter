@@ -1,0 +1,190 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const ranges = [...document.querySelectorAll('.ranges button')];
+const grades = ['Good','Medium','Bad','No data'];
+const colors = ['#72ffcc','#ffda7e','#ff628a','#9999be'];
+const date = t => new Date(t*1000);
+const pad = n => String(n).padStart(2,'0');
+function time(t,seconds=false){
+  const d=date(t);
+  return pad(d.getHours())+':'+pad(d.getMinutes())+(seconds?':'+pad(d.getSeconds()):'');
+}
+const panels = [['PM2.5','µg/m³',5,15,0],['CO₂','ppm',800,1500,400],['HCHO','mg/m³',.05,.10,0]]
+.map(([name,unit,low,high,base],i)=>{
+  const el=$('#row').content.firstElementChild.cloneNode(true);
+  el.querySelector('h2').textContent=name;
+  el.querySelector('.unit').textContent=unit;
+  $('#panels').append(el);
+  const c=el.querySelector('canvas');
+  c.setAttribute('aria-label',name+' history. Use arrow keys to inspect readings and Escape for live.');
+  return {el,c,low,high,base,idx:i+1,fmt:v=>v==null?'–':v.toFixed(i===2?2:0),
+    grade:v=>v==null?3:v<=low?0:(i===1?v<high:v<=high)?1:2};
+});
+let now=Date.now()/1000|0, online=false, rows=[], span=300, end=null, cursor=null, drag=null;
+let shown=[], start, stop;
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+function plot(p,selected){
+  const {el,c,low,high,base,idx,fmt,grade}=p;
+  const val=selected?.[idx], level=grade(val);
+  el.style.setProperty('--grade',colors[level]);
+  el.querySelector('output').textContent=fmt(val);
+  el.querySelector('strong').textContent=grades[level];
+  const values=shown.map(r=>r[idx]).filter(v=>v!=null);
+  const ext=idx===1?[['PM1',selected?.[4]],['PM10',selected?.[5]]]:
+    [['Low',values.length?Math.min(...values):null],['High',values.length?Math.max(...values):null]];
+  el.querySelector('.extra').replaceChildren(...ext.map(([k,v])=>{
+    const item=document.createElement('span'), b=document.createElement('b');
+    b.textContent=fmt(v);item.append(k+' ',b);return item;
+  }));
+  const w=c.clientWidth,h=c.clientHeight,dpr=Math.min(devicePixelRatio,3);
+  const l=52, r=w-20, b=h-30, top=17, ctx=c.getContext('2d');
+  p.px=l;p.width=r-l;
+  c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);
+  ctx.font='12px monospace';ctx.textBaseline='middle';
+  const max=Math.max(base,...values);
+  let peak=max;
+  if(idx===1&&values.length>=30){
+    const skip=Math.max(1,Math.floor(values.length/100));
+    peak=values.sort((a,b)=>a-b)[values.length-1-skip];
+  }
+  const cap=idx===1?Math.max(6,Math.ceil(peak*7/6)):idx===2?Math.max(1000,Math.ceil(max*1.1/100)*100):Math.max(.12,Math.ceil(max*115)/100);
+  const x=t=>l+(r-l)*(t-start)/span, y=v=>b-(b-top)*(Math.min(v,cap)-base)/(cap-base);
+  function line(a,b,c,d,col,weight=1){
+    ctx.strokeStyle=col;ctx.lineWidth=weight;
+    ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke();
+  }
+  let step=({300:60,3600:600,21600:3600,86400:14400})[span];
+  if(w<470)step*=2;
+  const zone=date(stop).getTimezoneOffset()*60;
+  let last=-100;
+  for(let t=Math.ceil((start-zone)/step)*step+zone;t<=stop;t+=step){
+    const midnight=time(t)==='00:00',xx=x(t);
+    ctx.setLineDash(midnight?[3,4]:[]);
+    line(xx,top,xx,b,midnight?'#9697c6':'#313156');
+    const label=clamp(xx,l,w-25);
+    if(label-last>=46){
+      ctx.fillStyle=midnight?'#ffffff':'#b4b4d7';ctx.textAlign='center';
+      ctx.fillText(time(t),label,b+16);last=label;
+    }
+  }
+  ctx.textAlign='right';ctx.setLineDash([]);
+  line(l,b,r,b,'#53547b');
+  ctx.fillStyle='#b4b4d7';ctx.fillText(fmt(base),l-8,b);
+  for(const [mark,color] of [[low,colors[1]],[high,colors[2]]]){
+    if(mark>cap)continue;
+    ctx.setLineDash([4,6]);line(l,y(mark),r,y(mark),color+'70');
+    ctx.fillStyle=color;ctx.fillText(fmt(mark),l-8,y(mark));
+  }
+  if([low,high].every(v=>v>cap||y(v)-top>15)){
+    ctx.fillStyle='#b4b4d7';ctx.fillText(fmt(cap),l-8,top);
+  }
+  ctx.setLineDash([]);ctx.lineCap='round';
+  let prev=null;
+  for(const row of shown){
+    const v=row[idx], t=row[0];
+    if(v==null){prev=null;continue}
+    const xx=x(t), yy=y(v);
+    if(v>cap){
+      ctx.fillStyle=colors[grade(v)];ctx.beginPath();
+      ctx.moveTo(xx,top-9);ctx.lineTo(xx-4,top-3);ctx.lineTo(xx+4,top-3);ctx.fill();
+    }
+    if(prev&&t-prev[0]<=15){
+      const a=prev[idx],sx=x(prev[0]);
+      const cuts=[0,1,...[low,high].map(m=>(m-a)/(v-a)).filter(f=>f>0&&f<1)].sort((a,b)=>a-b);
+      for(let j=1;j<cuts.length;j++){
+        const f=cuts[j-1],g=cuts[j];
+        line(sx+(xx-sx)*f,y(a+(v-a)*f),sx+(xx-sx)*g,y(a+(v-a)*g),colors[grade(a+(v-a)*(f+g)/2)],2.3);
+      }
+    }else{
+      ctx.fillStyle=colors[grade(v)];ctx.fillRect(xx-1.6,yy-1.6,3.2,3.2);
+    }
+    prev=row;
+  }
+  if(selected&&val!=null){
+    const xx=x(selected[0]),yy=y(val);
+    if(cursor!=null)line(xx,top,xx,b,'#c7c7ec');
+    ctx.fillStyle=colors[level]+'44';ctx.fillRect(xx-6,yy-6,12,12);
+    ctx.fillStyle=colors[level];ctx.fillRect(xx-3,yy-3,6,6);
+  }
+}
+function draw(){
+  stop=end??now;start=stop-span;
+  shown=rows.filter(r=>r[0]>=start&&r[0]<=stop);
+  const selected=cursor==null?((online||end!=null)?shown.at(-1):null):
+    shown.reduce((a,r)=>!a||Math.abs(r[0]-cursor)<Math.abs(a[0]-cursor)?r:a,null);
+  for(const p of panels)plot(p,selected);
+  $('#clock').textContent=time(now,true);
+  $('#status').textContent=online?'Connected':'Meter offline';
+  $('#status').classList.toggle('ok',online);
+  const day=date(selected?.[0]??stop).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+  $('#date').textContent=day+(cursor!=null&&selected?' · '+time(selected[0],true):'');
+  $('#live').hidden=end==null;
+  $('#prev').disabled=!rows.length||start<=rows[0][0];
+  $('#next').disabled=end==null||end>=now;
+  $('#export').disabled=!shown.length;
+  ranges.forEach(btn=>btn.setAttribute('aria-pressed',+btn.value===span));
+  $('#caption').textContent=cursor!=null?'Inspecting the nearest reading · Esc to resume':
+    !online?'No live data. Retrying automatically.':
+    !shown.length?'No readings in this window.':
+    'Recorded since '+time(rows[0][0],true)+' · Select a point to inspect all charts';
+}
+function live(){end=cursor=null;draw()}
+function move(t){
+  cursor=null;
+  if(!rows.length){live();return}
+  end=t>=now?null:Math.max(t,Math.min(now,rows[0][0]+span));
+  if(end>=now)end=null;
+  draw();
+}
+$('#prev').onclick=()=>move(stop-span);
+$('#next').onclick=()=>move(stop+span);
+$('#live').onclick=live;
+ranges.forEach(btn=>btn.onclick=()=>{span=+btn.value;cursor=null;move(stop)});
+for(const p of panels){
+  const {c}=p;
+  c.onpointerdown=e=>{
+    if(!shown.length)return;
+    c.setPointerCapture(e.pointerId);drag={x:e.clientX,stop};
+  };
+  c.onpointermove=e=>{
+    if(drag&&Math.abs(e.clientX-drag.x)>6){
+      drag.moved=true;move(Math.round(drag.stop-(e.clientX-drag.x)*span/p.width));
+    }
+  };
+  c.onpointercancel=()=>{drag=null};
+  c.onpointerup=e=>{
+    if(drag&&!drag.moved){
+      end=stop;cursor=start+span*clamp((e.clientX-c.getBoundingClientRect().left-p.px)/p.width,0,1);
+      draw();
+    }
+    drag=null;
+  };
+  c.onkeydown=e=>{
+    if(!shown.length||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();end=stop;
+    const next=shown.findIndex(r=>r[0]>=cursor);
+    const i=cursor==null||next<0?shown.length-1:next;
+    cursor=shown[clamp(i+(e.key==='ArrowRight'?1:-1),0,shown.length-1)][0];draw();
+  };
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')live()});
+$('#export').onclick=()=>{
+  const text=['utc,pm25_ug_m3,co2_ppm,hcho_mg_m3,pm1_ug_m3,pm10_ug_m3',
+    ...shown.map(([t,...v])=>[date(t).toISOString(),...v].join(','))].join('\n');
+  const a=document.createElement('a');a.download='air-meter-'+stop+'.csv';
+  a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+};
+async function refresh(){
+  try{
+    const since=rows.at(-1)?.[0]??0;
+    const res=await fetch('/api/readings?since='+since,{signal:AbortSignal.timeout(6000)});
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    if(data.now<since)rows=[];
+    now=data.now;online=data.online;rows=rows.concat(data.rows).filter(r=>r[0]>now-86400);
+  }catch{online=false}
+  draw();setTimeout(refresh,5000);
+}
+window.addEventListener('resize',draw);
+refresh();

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air meter · LAM01</title>
+<link rel="icon" href="/sky.png">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><div class="logo"></div><div><h1>Air meter</h1><span class="sub">LIFAair &nbsp; / &nbsp; LAM01</span></div></div>
+<div class="now"><span id="status" role="status">Connecting</span><time id="clock">--:--:--</time></div>
+</header>
+<nav aria-label="Chart controls">
+<div class="travel"><button id="prev" title="Previous window" aria-label="Previous window">‹</button><button id="next" title="Next window" aria-label="Next window">›</button><span id="date"></span><button id="live" hidden>Back to live</button></div>
+<div class="ranges" aria-label="Time range">
+<button value="300">5 min</button><button value="3600">1 h</button><button value="21600">6 h</button><button value="86400">24 h</button>
+</div>
+</nav>
+<div id="panels"></div>
+<div class="foot">
+<span id="caption">Waiting for the first reading…</span>
+<button id="export" disabled><svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.5"><path d="M8 1v9M4 6l4 4 4-4M2 10v4h12v-4"/></svg>Export CSV</button>
+</div>
+</main>
+<template id="row">
+<section>
+<div class="graph"><canvas tabindex="0"></canvas></div>
+<div class="reading">
+<div class="label"><h2></h2><span class="unit"></span><strong></strong></div>
+<output>–</output>
+<div class="extra"></div>
+</div>
+</section>
+</template>
+</body></html>

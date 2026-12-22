@@ -2,9 +2,11 @@
 
 A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
 
-[HOWTO](#howto) · [Screenshots](#screenshots) · [Hardware photographs](docs/hardware/README.md) · [Firmware map](RE.md) · [Updates](uart/README.md#subsequent-dashboard-releases)
+[HOWTO](#howto) · [Web dashboard](web/README.md) · [Screenshots](#screenshots) · [Hardware photographs](docs/hardware/README.md) · [Firmware map](RE.md) · [Updates](uart/README.md#subsequent-dashboard-releases)
 
 ## HOWTO
+
+**Want readings on a phone or computer?** The [web dashboard](web/README.md) reads PM1, PM2.5, PM10, CO₂ and HCHO over the LAN using the original radio. It works with a wired computer and needs no firmware changes on the supported device.
 
 **Already running Air Meter?** Jump to [Wi-Fi setup](#connect-the-original-radio-without-a-phone) or [updating an installed UART dashboard](uart/README.md#subsequent-dashboard-releases). For a factory meter, start below.
 

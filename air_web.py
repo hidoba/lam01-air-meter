@@ -1,0 +1,206 @@
+"""Read-only local HTTP dashboard for a LIFAair LAM01. No cloud account."""
+import argparse
+import collections
+import http.server
+import ipaddress
+import json
+import os
+from pathlib import Path
+import sqlite3
+import struct
+import threading
+import time
+from urllib.parse import urlsplit, parse_qs
+
+import broadlink
+from broadlink import exceptions
+
+ROOT = Path(__file__).resolve().parent
+ASSETS = {
+    "/": ("text/html; charset=utf-8", ROOT / "web/index.html"),
+    "/app.js": ("text/javascript; charset=utf-8", ROOT / "web/app.js"),
+    "/style.css": ("text/css; charset=utf-8", ROOT / "web/style.css"),
+    "/sky.png": ("image/png", ROOT / "dashboard/assets/glitch-sky.png"),
+}
+INTERVAL = 5
+DAY = 86400
+FIELDS = ("time", "pm25", "co2", "hcho", "pm1", "pm10")
+
+
+def packet(op, payload):
+    """BroadLink length prefix and the LAM01 USART4 frame (see RE.md)."""
+    body = struct.pack("<HI", op, len(payload)) + payload
+    prefix = b"\xa5\xa5ZZ"
+    check = (0xbeaf + sum(prefix) + sum(body)) & 65535
+    return struct.pack("<H4sH", len(body) + 6, prefix, check) + body
+
+
+def decode(raw):
+    # The 64-byte reply starts after a little-endian length. Ignore transport padding.
+    if len(raw) < 66 or raw[:66] != packet(3, raw[14:66]):
+        raise ValueError("Invalid status frame")
+    co2, hcho, _, pm1, pm25, pm10 = struct.unpack_from("<6H", raw, 31)
+    return (pm25 if pm25 != 65535 else None, co2 if 400 <= co2 <= 4999 else None,
+            hcho / 100 if hcho != 65535 else None,
+            pm1 if pm1 != 65535 else None, pm10 if pm10 != 65535 else None)
+
+
+class Meter:
+    def __init__(self, address):
+        self.address = address
+        self.device = self.mac = None
+
+    def read(self):
+        if self.device is None:
+            d = broadlink.hello(self.address, timeout=3)
+            if d.devtype != 0x4ec2 or d.host[0] != self.address or d.is_locked:
+                raise ValueError("Expected an unlocked LIFAair 0x4ec2")
+            if self.mac is not None and d.mac != self.mac:
+                raise ValueError("Meter identity changed")
+            d.auth()
+            self.mac, self.device = d.mac, d
+        response = self.device.send_packet(0x6a, packet(2, bytes(12)))
+        exceptions.check_error(response[34:36])
+        return decode(self.device.decrypt(response[56:]))
+
+
+class History:
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.connected = False
+        self.rows = collections.deque(maxlen=DAY // INTERVAL + 1)
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
+            now = int(time.time())
+            db.execute("DELETE FROM samples WHERE t < ? OR t > ?", (now - DAY, now))
+            self.rows.extend(db.execute("SELECT * FROM samples ORDER BY t"))
+
+    def collect(self, meter):
+        db = sqlite3.connect(self.path)
+        failures = 0
+        while True:
+            start = time.monotonic()
+            try:
+                values = meter.read()
+                now = int(time.time())
+                row = (now, *values)
+                with self.lock:
+                    if self.rows and now <= self.rows[-1][0]:
+                        self.rows = collections.deque((r for r in self.rows if r[0] < now),
+                                                      maxlen=self.rows.maxlen)
+                    while self.rows and self.rows[0][0] < now - DAY:
+                        self.rows.popleft()
+                    self.rows.append(row)
+                    self.connected = True
+                failures = 0
+                try:
+                    with db:
+                        db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
+                        db.execute("DELETE FROM samples WHERE t < ? OR t > ?", (now - DAY, now))
+                except sqlite3.Error:
+                    print("Could not save reading. Check local storage.", flush=True)
+            except (OSError, exceptions.BroadlinkException, ValueError, IndexError, struct.error) as error:
+                if not failures:
+                    print("Meter unavailable:", type(error).__name__, flush=True)
+                failures += 1
+                with self.lock:
+                    self.connected = False
+                meter.device = None
+            delay = min(60, INTERVAL * (1 << min(failures, 4)))
+            time.sleep(max(0.1, delay - (time.monotonic() - start)))
+
+    def snapshot(self, since):
+        now = int(time.time())
+        with self.lock:
+            latest = self.rows[-1] if self.rows else None
+            fresh = bool(self.connected and latest and 0 <= now - latest[0] <= 15)
+            rows = []
+            for row in reversed(self.rows):
+                if row[0] <= max(since, now - DAY):
+                    break
+                rows.append(row)
+        return dict(now=now, online=fresh, current=dict(zip(FIELDS, latest)) if fresh else None,
+                    fields=FIELDS, rows=rows[::-1])
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.headers.get("Host") not in self.server.hosts:
+            self.send_error(403)
+            return
+        try:
+            path = urlsplit(self.path)
+        except ValueError:
+            self.send_error(400)
+            return
+        if path.path == "/api/readings":
+            try:
+                since = int(parse_qs(path.query).get("since", ["0"])[0])
+            except ValueError:
+                self.send_error(400)
+                return
+            body = json.dumps(self.server.history.snapshot(since), separators=(",", ":")).encode()
+            mime = "application/json"
+        elif path.path in ASSETS:
+            mime, file = ASSETS[path.path]
+            body = file.read_bytes()
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def __init__(self, address, port, history):
+        self.network = ipaddress.IPv4Interface(address)
+        self.history = history
+        self.hosts = {f"{self.network.ip}:{port}"}
+        if self.network.ip.is_loopback:
+            self.hosts.add(f"localhost:{port}")
+        super().__init__((str(self.network.ip), port), Handler)
+
+    def verify_request(self, request, client_address):
+        request.settimeout(8)
+        return ipaddress.IPv4Address(client_address[0]) in self.network.network
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("meter", type=ipaddress.IPv4Address)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--lan", type=ipaddress.IPv4Interface, help="Also serve this private host address/prefix")
+    args = parser.parse_args()
+    if not args.meter.is_private or not 1024 <= args.port <= 65535:
+        parser.error("Use a local meter address and a port between 1024 and 65535.")
+    private_nets = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    if args.lan and (args.lan.network.prefixlen < 16 or
+                     not any(args.lan.network.subnet_of(n) for n in private_nets)):
+        parser.error("Use a private LAN address with a /16 or smaller network.")
+    os.umask(0o077)
+    private = ROOT / ".private"
+    private.mkdir(exist_ok=True, mode=0o700)
+    history = History(private / f"air-{args.meter}.sqlite")
+    servers = [Server("127.0.0.1/32", args.port, history)]
+    if args.lan:
+        servers.append(Server(args.lan, args.port, history))
+    threading.Thread(target=history.collect, args=(Meter(str(args.meter)),), daemon=True).start()
+    for server in servers:
+        print("Serving http://%s:%d/" % server.server_address, flush=True)
+    for server in servers[1:]:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    servers[0].serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,71 @@
+"""Offline dashboard tests. Never contact an actual BroadLink device."""
+import sqlite3
+import struct
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import air_web as web
+
+
+def reply():
+    payload = bytearray(52)
+    struct.pack_into("<6H", payload, 17, 965, 7, 0, 13, 14, 16)
+    return web.packet(3, payload) + bytes(14)
+
+
+class WebTests(unittest.TestCase):
+    def test_wire(self):
+        self.assertEqual(web.packet(2, bytes(12)).hex(), '1800a5a55a5abbc002000c000000' + '00'*12)
+        self.assertEqual(web.decode(reply()), (14, 965, .07, 13, 16))
+        for pos in range(66):
+            broken = bytearray(reply())
+            broken[pos] ^= 1
+            with self.assertRaises(ValueError):
+                web.decode(broken)
+        with self.assertRaises(ValueError):
+            web.decode(reply()[:65])
+
+    @patch("air_web.broadlink.hello")
+    def test_session_and_identity(self, hello):
+        address = "192.0.2.1"
+        client = web.Meter(address)
+        d = hello.return_value
+        d.devtype, d.host, d.is_locked, d.mac = 0x4ec2, (address, 80), False, b'123456'
+        d.send_packet.return_value = bytes(56)
+        d.decrypt.return_value = reply()
+        self.assertEqual(client.read(), client.read())
+        d.auth.assert_called_once()
+        d.send_packet.assert_called_with(0x6a, web.packet(2, bytes(12)))
+        client.device = None
+        d.mac = b'654321'
+        with self.assertRaises(ValueError):
+            client.read()
+        d.mac = b'123456'
+        d.is_locked = True
+        with self.assertRaises(ValueError):
+            client.read()
+        d.auth.assert_called_once()
+
+    def test_history(self):
+        now = int(time.time())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.sqlite"
+            web.History(path)
+            with sqlite3.connect(path) as db:
+                db.executemany("INSERT INTO samples VALUES(?,?,?,?,?,?)",
+                               [(now+i, *web.decode(reply())) for i in (-86410, -5, 0, 200)])
+            history = web.History(path)
+            self.assertIsNone(history.snapshot(0)['current'])
+            self.assertEqual(len(history.snapshot(0)['rows']), 2)
+            history.connected = True
+            self.assertEqual(history.snapshot(0)['current']['pm25'], 14)
+            self.assertEqual(len(history.snapshot(now-5)['rows']), 1)
+            with patch('air_web.time.time', return_value=now+20):
+                self.assertIsNone(history.snapshot(now)['current'])
+
+
+if __name__ == '__main__':
+    unittest.main()
