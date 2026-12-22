@@ -8,7 +8,7 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
-- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows the current time. Tap **Wi-Fi** for radio status and setup.
+- Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows connection status, the current time and a five-segment battery gauge. Tap the Wi-Fi icon for details and setup. A dash inside the battery means the reading is unavailable.
 - Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 scales to the highest visible sample with about 12.5% headroom rounded up. [Example with PM2.5 between 8 and 10](dashboard/assets/pm-scale.png).
 - Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
 - The [automatic backlight](RE.md#automatic-backlight) smooths eight sensor samples, checks for missed brightness changes and uses the brightest factory setting in strong light. Missing status replies show dashes and turn the dot beside the clock red.
@@ -60,14 +60,33 @@ The [XTW-5F installer](UPDATES.md#off-board-xtw-5f-installation) supports the or
 
 ## Wired dashboard updates
 
-The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The Allwinner image was programmed and verified off-board. The STM32 bridge and end-to-end update path have passed offline tests and still need a live test.
+The experimental [UART updater](uart/README.md) uses the NanoDAP and the existing STM32 to Allwinner serial link. It requires a one-time installation on both chips. The Allwinner image was programmed and verified off-board. The STM32 bridge passed full flash readback on the meter. A subsequent dashboard update completed through the NanoDAP and the existing serial link with no chip removal. The operator confirmed the updated dashboard, connected status and battery gauge.
 
 ## Wi-Fi updates and time
 
-Open **Wi-Fi → Wi-Fi setup → Start Wi-Fi setup** to request setup mode on the original radio. The dashboard can request setup and show radio status. It cannot supply network credentials to the radio. The [LA500 manual](https://manuals.plus/m/905f77c0b7772cd9513897d87f0834e1e28743cd467077f4dbae1c61674f5013.pdf#page=7) describes the vendor phone workflow. Direct provisioning from a PC remains unverified.
+### Connect the original radio without a phone
 
-The personal build optionally reads the `ssid` field of `.private/network.json` for the target label. Only the name is embedded. The radio receives no credentials from this button. Default builds omit the label. The dashboard reads the connection state from the STM32. A green icon indicates the radio's connected state, a slash indicates disconnection, amber indicates setup or pending confirmation and gray indicates unknown status. The packets do not identify the active network, signal strength or last successful clock sync.
+If the meter already shows **Connected**, it remembers its Wi-Fi. Starting setup again can replace the existing settings. The meter shows the connection state reported by its radio. The observed packets omit the active network name and signal strength. The dashboard hides the name and marks signal strength unavailable. Neither display build embeds a network name or password.
+
+**Privacy warning.** Nearby SmartConfig receivers can learn the Wi-Fi password during setup. Only use this in a trusted location. The stock radio can communicate with vendor services.
+
+1. Connect a Linux computer to the intended **2.4 GHz WPA2-Personal** Wi-Fi. Install `iw` and Python 3 with `venv`. The current helper accepts printable ASCII network names without backslashes and passwords of 8 to 32 bytes.
+2. Run these commands in the repository folder. The last command checks the current Wi-Fi adapter and asks for the password without echoing it.
+
+   ```bash
+   python3 -m venv .private/setup
+   source .private/setup/bin/activate
+   python3 -m pip install unicorn==2.1.4
+   python3 wifi-setup.py
+   ```
+
+3. When prompted, tap the meter’s Wi-Fi icon, choose **Set up Wi-Fi** or **Change Wi-Fi**, then **Start listening**. This tells the radio to wait for network details. It does not send the password.
+4. When the meter asks for Wi-Fi details, double-check the computer’s network and type `SEND` in the terminal. Stop with Ctrl-C when **Wi-Fi only** or **Connected** appears. The helper stops automatically after 60 seconds. Confirm the meter joined the intended network using the router’s client list.
+
+Use `--interface wlan0` to choose between adapters. The helper downloads the pinned BroadLink SDK archive into memory, or accepts a local copy with `--sdk path/to/BLLetCoreAndroid-2.14.10.aar`. Run `python3 wifi-setup.py --test` for an encoder check with dummy data. The helper uses the same encoder as the [successful bench test](RE.md#stock-radio-provisioning-verified-on-the-bench). The released interactive workflow still needs a full bench test.
+
+### Firmware updates
 
 The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).
 
-The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. An earlier dashboard booted on the meter. The newest build still needs a live check of startup, touch, shutdown, Wi-Fi association and clock sync.
+The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. The stock Wi-Fi radio reconnected after a restart. The companion converted the received UTC+8 time to local CET on the bench. Button behavior, charge thresholds and long-term stability still need more testing.

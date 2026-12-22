@@ -1,6 +1,6 @@
 # Updating the LAM01 dashboard over UART
 
-**Experimental, tested offline.** The computer uses a NanoDAP over SWD to pass frames to the STM32. Its existing USART3 link goes to UART2 on the Allwinner. A receiver in the second boot stage (BT1) writes the GD25Q64C before the operating system starts. This keeps the receiver available if the dashboard itself cannot load.
+**Experimental.** The computer uses a NanoDAP over SWD to pass frames to the STM32. Its existing USART3 link goes to UART2 on the Allwinner. A receiver in the second boot stage (BT1) writes the GD25Q64C before the operating system starts. This keeps the receiver available if the dashboard itself cannot load.
 
 ## One-time installation
 
@@ -45,7 +45,7 @@ Use the same artwork and logo encoder as the original installation. The client r
 
 For the NanoDAP route use common ground, TCK/CK to SCK and TMS/IO to DAT. Use normal meter power. Leave probe power outputs and reset disconnected. The computer uses SWD, so the NanoDAP's U_TX and U_RX remain disconnected. The DM and DP pads are unrelated to this link.
 
-Start each online command with the STM32 running in powered standby and the screen off. Press the meter power button only when prompted. The receiver runs at boot and continues to the dashboard afterward. Allow the device to return to standby between commands.
+Start each online command with the STM32 running in powered standby and the screen off. Press the meter power button **once**, only when prompted. The display can remain dark for about two minutes while data is transferred. Leave the power, button and probe alone until the command finishes. Look for `Receiver answered` and hexadecimal acknowledgment numbers. The receiver checks the package at `6000`. Wait for the final `UART completed` message. The receiver runs at boot and continues to the dashboard afterward. Allow the device to return to standby between commands.
 
 ```bash
 old=/path/to/archived/base.bin
@@ -62,9 +62,15 @@ python3 lam01_uart.py apply --swd --source "$old" --target "$new" --confirm FULL
 - After successful readback and boot, archive the ordinary target as the next source. Keep all earlier versions. A missing final acknowledgment leaves the outcome uncertain. After a normal restart, use `check` with the candidate as both source and target to identify whether its dashboard sectors are installed. Never assume a timeout means the chip was unchanged.
 - `--port /dev/ttyUSB0` is an alternative for a **separately isolated** logic-level serial test fixture on Allwinner UART2. Verify voltage levels and disconnect the competing STM32 transmitter first. The ordinary assembled meter should use `--swd`. The built-in Wi-Fi module has no update transport here.
 
+## Bench result
+
+The first check-only run stopped during transfer after another button press. The old dashboard booted unchanged. Repeating the check with the button left alone completed all 289 frames and returned `6001`. A separate install completed with `6002`, which the boot receiver emits after flash readback and journal cleanup. The meter booted into the updated dashboard with Wi-Fi status and a battery gauge. The STM32 returned to normal operation. This test used the original sensor wiring and a NanoDAP on SWD. It did not exercise a physical power failure during commit.
+
 ## Protocol and recovery
 
 The [board information](../RE.md#interfaces) assigns PE7 and PE8 to UART2. The receiver uses the factory BT1 clock assumption of 102 MHz and divisor 664. It listens briefly for `AMU1`, then restores the previous clock gates and pin configuration. The original UART1 console and USB recovery decision are separate. Check actual baud, boot overlap, SWD standby access and display power on hardware before attempting an update.
+
+A bench installation used the STM32F071CBT6 with 2 KiB flash pages. Two fresh 128 KiB reads matched the factory backup. Only the four changed pages at offsets `0x7000`, `0x6000`, `0x1800` and `0x0800` were programmed, in that order. The complete readback matched the bridge build. This installation used `WT1_CET=1 bash uart/build.sh` for a radio sending UTC+8 time to a meter in Central Europe. The client must use the exact installed build options.
 
 The client checks the bridge code and hook sites before writing the SRAM mailbox at `0x20002000`. The STM32 keeps the normal watchdog, button and sensor tasks running. It suppresses ordinary USART3 output during the service session. The mailbox accepts a single pending frame and returns the last four-byte acknowledgment.
 

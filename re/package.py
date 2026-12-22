@@ -78,6 +78,11 @@ def make(artwork=None):
                           (0xdd8c,0xe2400e1e,0xe3a00000),(0xdda0,0xe0800080,0xe1a00000)):
         if struct.unpack_from('<I',code,pos)[0]!=orig:raise ValueError(hex(pos))
         struct.pack_into('<I',code,pos,repl)
+    # Recover space in the original LZMA slot from unused audio metadata.
+    # Preserve the table address, stride, terminators and every adjacent byte.
+    genres=code[0x35a48:0x36700]
+    assert len(genres)==148*22 and genres.startswith(b'Blues\0') and genres[-22:].startswith(b'Synthpop\0')
+    code[0x35a48:0x36700]=bytes(len(genres))
     comp=bytes.fromhex('5d00800000')+lzma.compress(code,format=lzma.FORMAT_RAW,filters=[dict(id=lzma.FILTER_LZMA1,preset=9,dict_size=32768,lc=3,lp=0,pb=2)])
     start=first['offset'];size=first['stored'];hdr=first['header']
     print('Original section slot',size,'compressed replacement',len(comp))

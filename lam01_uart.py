@@ -22,7 +22,8 @@ START, STOP = 0x6000, 0x17600
 SCRATCH = slice(0x6a0000, 0x6b4000)
 STM_HASH = '5a456f5d59338604e7fa0430900054d1219e81e4b69a503b6ec5b4afcf959380'
 HOOKS = {0x6608: ('cold', 0x1ac4), 0x1cc2: ('uart_init', 0x2524),
-         0x6320: ('rx', 0x184), 0x08ea: ('send_stock', 0x25f4),
+         0x6320: ('rx', 0x184), 0x632a: ('radio_rx', 0x4758),
+         0x08ea: ('send_stock', 0x25f4),
          0x61fc: ('timer', 0x1ddc), 0x660c: ('pump', 0x57f0)}
 
 
@@ -233,12 +234,15 @@ def swd(tx):
                 stdout=output,stderr=subprocess.STDOUT) as proc:
             try:
                 begin=time.monotonic()
-                armed=False
+                offset=0
                 while proc.poll() is None:
-                    if not armed and b'LAM01: Armed.' in log.read_bytes():
-                        print('Armed. Press the meter power button now.',flush=True)
-                        armed=True
-                    if time.monotonic()-begin>420:
+                    logdata=log.read_bytes()
+                    end=logdata.rfind(b'\n')+1
+                    for line in logdata[offset:end].splitlines():
+                        if line.startswith((b'LAM01: Armed.', b'LAM01: Receiver answered.', b'LAM01: ACK ')):
+                            print(line.decode('ascii',errors='replace')[:80],flush=True)
+                    offset=end
+                    if time.monotonic()-begin>540:
                         raise TimeoutError('SWD bridge timeout. Check the meter before retrying.')
                     time.sleep(0.1)
             finally:

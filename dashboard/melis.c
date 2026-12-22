@@ -10,7 +10,7 @@ typedef struct {
     Screen screen;
     u8 *art;
     u32 art_size;
-    unsigned shutdown, finishing, poll_ticks;
+    unsigned shutdown, poll_ticks;
     int partial,dirty,backlight,activity,pending_light;
 } Window;
 typedef struct { volatile u32 sequence; volatile u8 buf[26]; } Mailbox;
@@ -78,7 +78,7 @@ __attribute__((used)) int receive(const u8 *p,u32 n){
     return receive_old(p,n);
 }
 /* Stock Orange BMP blitting takes pixel coordinates and the bitmap dimensions. */
-enum { FRAME_TICKS=5, STATUS_TICKS=100, POWER_TICKS=40 };
+enum { FRAME_TICKS=5, STATUS_TICKS=100, POWER_TICKS=700 };
 static u32 present(Window*w,const u8*bmp,unsigned x,unsigned y){
     ONE(0x114,w->attr->layer);
     ONE(0x1f0,0);
@@ -88,8 +88,7 @@ static void render(Window*w,int full){
     if(!w||!w->attr||!w->attr->layer)return;
     Screen*s=&w->screen;
     if(w->shutdown){
-        unsigned fade=w->finishing?256*w->shutdown/POWER_TICKS:256;
-        draw_power(s,1,fade);
+        draw_power(s,1,256);
     }else if(full)draw(s);
     else{
         if(w->partial){
@@ -163,6 +162,12 @@ static void tick(Window*w){
     if(!(seq&1)&&seq!=w->seq&&seq==BOX->sequence&&decode(&q,p,26,&s->wifi,&s->fullclock)){
         w->seq=seq;
         s->stale=0;
+        s->battery=p[20]>>5;
+        // A pre-existing connection is not proof of a new association.
+        if(s->popup==3&&!s->pair){
+            if(s->wifi==3||s->wifi==4)s->listening=1;
+            if(s->listening&&(s->wifi==1||s->wifi==2||s->wifi==5||s->wifi==6))s->popup=1;
+        }
         s->clock=q.clock;s->clock_valid=1;
         if(s->fullclock&&s->count){
             Sample prev=s->ring[s->count%CAP];
@@ -199,7 +204,7 @@ __attribute__((used)) int scene(Msg*m){
         if(!w)return -1;
         w->attr=attr;w->seq=BOX->sequence;init(&w->screen);
         w->art=0;w->art_size=0;
-        w->shutdown=0;w->finishing=0;w->poll_ticks=0;
+        w->shutdown=0;w->poll_ticks=0;
         w->partial=1;w->dirty=0;w->backlight=w->pending_light=-1;w->activity=0;
         w->screen.clock_fixed=1;
         load_art(w);
@@ -237,21 +242,18 @@ __attribute__((used)) int scene(Msg*m){
     case 0x13:
         if(m->key==0x13){
             if(w->shutdown){
-                if(w->finishing==1){
-                    w->shutdown=w->shutdown>FRAME_TICKS?w->shutdown-FRAME_TICKS:0;
-                    if(!w->shutdown){
-                        w->shutdown=1;w->finishing=2;render(w,1);
-                        (*(void(*volatile*)(int))0xe1700004u)(1);
-                        command(2,1,0x14);
-                    }else render(w,1);
-                }
+                // The STM32 normally cuts power after five slow ticks. If
+                // it stays on, resume sampling without requiring another event.
+                w->shutdown-=FRAME_TICKS;
+                if(w->shutdown)return 0;
+                w->poll_ticks=0;poll();render(w,1);
                 return 0;
             }
             w->poll_ticks+=FRAME_TICKS;
             // The stock UART worker has one shared post-send read flag.
             // Send control traffic halfway between status polls.
             if(w->poll_ticks==STATUS_TICKS/2){
-                if(s->pair){command(5,1,0);s->pair=0;}
+                if(s->pair){command(5,1,0);s->pair=0;s->listening=0;}
                 else if(w->activity){command(2,1,15);w->activity=0;}
             }
             int sampled=w->poll_ticks>=STATUS_TICKS;
@@ -264,17 +266,18 @@ __attribute__((used)) int scene(Msg*m){
         }
         return 0;
     case 0x2130:
-        /* 0x87/2 is the factory shutdown preparation event.
-           0x87/3 is its final acknowledgment before the LCD loses power. */
-        if(m->key==1&&!w->shutdown){
-            w->shutdown=256;
+        // 87/2 and 87/3 are reversible display mode changes, including
+        // automatic ones. Acknowledge both without suspending the dashboard.
+        if(m->key<=1)command(2,1,0x14+m->key);
+        return 0;
+    case 0x2112:
+        // 87/1 is the power-off request (stock scene at 0x121b8).
+        if(!w->shutdown){
+            w->shutdown=POWER_TICKS;
             render(w,1);
-            command(2,1,0x15);
-        }else if(m->key==0&&w->shutdown){
-            if(!w->finishing){w->finishing=1;w->shutdown=POWER_TICKS;}
+            command(2,1,0x13);
         }
         return 0;
-    case 0x2112:return 0; // the timer owns all status requests
     default:return ONE(0x5a4,m);
     }
 }

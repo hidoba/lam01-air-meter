@@ -82,7 +82,10 @@ no_tx:
 /* After the original length and sum checks, r2 = opcode, r0 = frame.
    Only module acknowledgment, connection state and calendar are used. */
 .section .text.clock_rx,"ax"
-    ldr r3,=1001
+    /* Build 1001 without padding for a literal pool in the 44-byte slot. */
+    movs r3,#250
+    lsls r3,r3,#2
+    adds r3,#1
     subs r2,r2,r3
     bne state
     b ack_handler
@@ -98,6 +101,10 @@ date:
     bne discard
     cmp r1,#8
     bne discard
+    /* Reject the unsynchronized module's FF-filled clock response. */
+    ldrb r1,[r0,#14]
+    cmp r1,#59
+    bhi discard
     b time_handler
 discard:
     b rx_finish

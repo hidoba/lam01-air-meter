@@ -549,22 +549,40 @@ static void readings(Screen*s,int row,int level,const Sample*q){
     value(str,PM,q->coarse);right(s,x+76,y+106,ink,str);
     text(s,x,y+80,0,CONSOLE_MUTED,"PM1");text(s,x,y+106,0,CONSOLE_MUTED,"PM10");
 }
-// Byte 16 identifies radio state, never the active SSID or signal strength.
-enum WifiState { UNKNOWN, OFFLINE, SETUP, PENDING, CONNECTED };
+// The high nibble of byte 16 combines link progress and setup state.
+// The original WT1 reports no signal strength or associated SSID here.
+enum WifiState { UNKNOWN, OFFLINE, SETUP, JOINING, LOCAL, CONNECTED, TIMEOUT };
 static enum WifiState wifi_state(const Screen*s){
     if(s->preview||!s->clock_valid||s->stale)return UNKNOWN;
     switch(s->wifi){
         case 0:return OFFLINE;
-        case 3:case 4:return SETUP;
-        case 1:case 5:return PENDING;
+        case 3:return SETUP;
+        case 4:return JOINING;
+        case 1:case 5:return LOCAL;
         case 2:case 6:return CONNECTED;
+        case 7:return TIMEOUT;
         default:return UNKNOWN;
     }
 }
+static const char*wifi_label(enum WifiState state){
+    static const char*const names[]={"Wi-Fi --","Offline","Wi-Fi setup","Joining","Wi-Fi only","Connected","Timed out"};
+    return names[state];
+}
 static u32 wifi_color(enum WifiState state){
     if(state==CONNECTED)return 0x69f7b7;
-    if(state==SETUP||state==PENDING)return 0xffdc79;
-    return CONSOLE_MUTED;
+    if(state==OFFLINE||state==TIMEOUT)return 0xff586d;
+    if(state==UNKNOWN)return CONSOLE_MUTED;
+    return 0xffdc79;
+}
+static void battery(Screen*s){
+    int n=s->battery;
+    if(s->stale||!s->clock_valid||s->preview||n>5)n=-1;
+    u32 c=n<0?CONSOLE_MUTED:n<=1?0xff586d:n==2?0xffdc79:0x69f7b7;
+    rect(s,643,13,35,17,c);
+    rect(s,678,18,3,7,c);
+    rect(s,645,15,31,13,0x121231);
+    if(n<0)rect(s,655,20,11,3,c);
+    for(int i=0;i<n;i++)rect(s,647+6*i,17,4,9,c);
 }
 static void wifi_icon(Screen*s,int x,int y){
     enum WifiState state=wifi_state(s);
@@ -580,14 +598,16 @@ static void header(Screen*s){
     u32 bg=0x121231,ink=CONSOLE_INK,muted=CONSOLE_MUTED;
     rect(s,0,0,W,43,bg);
     rect(s,0,42,W,1,0x514887);
-    wifi_icon(s,28,30);text(s,49,27,0,ink,"Wi-Fi");
+    enum WifiState state=wifi_state(s);
+    wifi_icon(s,28,30);text(s,48,27,0,wifi_color(state),wifi_label(state));
+    battery(s);
     if(s->history){
         pill(s,165,4,142,36,0x332a60);
         center(s,236,27,0,ink,"Back to live");
     }else if(s->clock_valid&&s->count){
         int secs=s->ring[s->end%CAP].clock%86400,span=spans[s->window];
         if(secs>0&&secs<span){
-            int x=clamp(X+P*(span-secs)/span,117,486);
+            int x=clamp(X+P*(span-secs)/span,225,475);
             right(s,x-12,27,ink,"Yesterday");
             rect(s,x,12,1,18,muted);
             text(s,x+12,27,0,ink,"Today");
@@ -615,34 +635,37 @@ static void menu(Screen*s){
     }
     pill(s,106,108,588,258,bg);
     enum WifiState state=wifi_state(s);
-    const char*status=state==CONNECTED?"Connected":state==OFFLINE?"Disconnected":
-        state==SETUP?"Setup mode":state==PENDING?"Awaiting confirmation":"Status unknown";
+    int wait=s->popup==3;
     text(s,132,147,1,ink,s->popup==1?"Wi-Fi and clock":"Wi-Fi setup");
-    right(s,664,145,wifi_color(state),s->preview?"Preview":status);
+    right(s,664,145,wifi_color(state),s->preview?"Preview":wifi_label(state));
     rect(s,132,161,535,1,0x514887);
-#ifdef WIFI_TARGET
-    text(s,132,192,0,CONSOLE_MUTED,"Target network");
-    right(s,664,192,ink,WIFI_TARGET);
-#else
-    text(s,132,192,0,CONSOLE_MUTED,"Built-in Wi-Fi module");
-#endif
     if(s->popup==1){
+        text(s,132,192,0,CONSOLE_MUTED,"Signal strength");
+        right(s,664,192,ink,"Unavailable on this radio");
         text(s,132,224,0,CONSOLE_MUTED,"Meter clock");
         char t[10];
         if(s->clock_valid)hm(t,s->clock%86400,0);
         right(s,664,224,ink,s->clock_valid&&!s->stale?t:"--:--");
-        text(s,132,266,0,CONSOLE_MUTED,"Active network and signal strength unavailable.");
-    }else if(s->popup==2){
-        text(s,132,228,0,ink,"Put the Wi-Fi module in setup mode.");
-        text(s,132,258,0,ink,"A separate device must supply the network password.");
+        text(s,132,266,0,CONSOLE_MUTED,"The radio remembers your Wi-Fi after setup.");
+    }else if(!wait){
+        text(s,132,193,0,ink,"1. Join your 2.4 GHz Wi-Fi on a Linux computer.");
+        text(s,132,226,0,ink,"2. Run python3 wifi-setup.py in the project folder.");
+        text(s,132,259,0,0xffdc79,"3. Tap below when prompted. This replaces saved Wi-Fi.");
     }else{
-        text(s,132,228,0,ink,s->pair?"Requesting setup...":"Setup requested.");
-        text(s,132,258,0,CONSOLE_MUTED,"Check your router to verify which network the meter joined.");
+        const char*hint="Waiting for the radio to enter setup...";
+        if(!s->pair){
+            if(state==SETUP)hint="Send your Wi-Fi details from the computer now.";
+            if(state==JOINING)hint="Joining Wi-Fi...";
+            if(state==TIMEOUT)hint="Setup timed out. Close and try again.";
+            if(state==UNKNOWN)hint="Waiting for a status update...";
+        }
+        text(s,132,208,0,ink,hint);
+        text(s,132,248,0,CONSOLE_MUTED,"You can close this window and keep measuring.");
     }
     pill(s,132,293,150,48,0x332a60);center(s,207,323,0,ink,s->popup==2?"Cancel":"Close");
-    if(!s->preview&&s->popup!=3){
+    if(!s->preview&&!wait){
         pill(s,337,293,330,48,0x332a60);
-        center(s,502,323,0,accent,s->popup==2?"Start Wi-Fi setup":"Wi-Fi setup");
+        center(s,502,323,0,accent,s->popup==2?"Start listening":state==CONNECTED||state==LOCAL?"Change Wi-Fi":"Set up Wi-Fi");
     }
 }
 static void right_panels(Screen*s){
@@ -705,7 +728,7 @@ void gesture(Screen*s,int event,int x,int y){
             if(s->popup==2){s->pair=1;s->popup=3;}else s->popup=2;
         }
     }else if(y<43){
-        if(x<99)s->popup=1;
+        if(x<150)s->popup=1;
         else if(x>=694)s->popup=4;
         else if(x>=153&&x<312&&s->history)seek(s,s->count,0);
     }else if(y>=TOP&&x>=X-8&&x<=X+P+8&&s->count){

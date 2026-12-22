@@ -21,7 +21,7 @@ static unsigned pixel(int x,int y){
     return p[0]|(p[1]<<8)|(p[2]<<16);
 }
 static void check_scale_and_motion(int preview){
-    s.window=0;
+    s.window=0;s.battery=4;s.wifi=2;
     for(unsigned i=0;i<=61;i++){
         Sample q={11*3600+59*60-1+i,{i?8+(i/4)%3:80,760+i*3,3+i/7},3,12};
         if(i==61)q.v[PM]=10;
@@ -85,6 +85,7 @@ static u8 *load(const char*file){
     return data;
 }
 static void demo(void){
+    s.battery=4;s.wifi=2;
     static const int key[][3]={
         {8,760,3},{13,831,4},{8,630,3},{22,580,3},{7,607,4},{24,770,7},
         {51,914,4},{15,835,6},{7,647,4},{6,779,3},{5,1090,2},{6,1570,3},
@@ -149,7 +150,14 @@ int main(int argc,char**argv){
         s.wifi=state;draw(&s);
         assert((pixel(28,30)==0x69f7b7)==(state==2||state==6));
     }
+    for(int n=0;n<8;n++){
+        s.battery=n;draw(&s);
+        for(int i=0;i<5;i++)
+            assert((pixel(647+6*i,17)!=0x121231)==(n<=5&&i<n));
+    }
+    s.battery=5;
     s.wifi=2;s.stale=1;draw(&s);assert(pixel(28,30)!=0x69f7b7);
+    assert(pixel(647,17)==0x121231&&pixel(655,20)!=0x121231);
     s.stale=s.wifi=s.clock_valid=0;
     for(unsigned i=0;i<CAP;i++){
         Sample q={stamp(2026,12,21,0,0,0)+i,{15+i%3,810+i%25,4},11,22};

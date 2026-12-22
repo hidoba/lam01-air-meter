@@ -191,6 +191,13 @@ class Melis:
     self.power=[]
     intercept(0xe1700100,lambda event,*_:self.power.append(event))
     gui(0x240,bmp)
+    # Queue the actual messages issued by the stock UART decoder and parent.
+    self.events=[]
+    def post(ptr,*_):
+        self.events.append(bytes(u.mem_read(ptr,28)))
+    gui(0x64,lambda *_:41)
+    gui(0x518,post)
+    gui(0x50c,post)
     self.boot_events=[]
     self.boot_timer=False
     self.uart_started=0
@@ -230,6 +237,13 @@ class Melis:
     branch=self.word(0xc8ac)
     assert branch>>24==0xeb
     self.run(0xc8b4+4*(branch&0xffffff),0x101000,len(p))
+ def power_event(self,packet):
+    self.rx(packet)
+    for callback in (0xdf38,0x1fae8):
+        assert len(self.events)==1
+        self.u.mem_write(0x100000,self.events.pop())
+        self.run(callback,0x100000)
+    assert not self.events
  def msg(self,mid,k=0,v=0):
     self.u.mem_write(0x100000,struct.pack('<7I',mid,0,42,k,v,0,0))
     self.run(0x1fae8,0x100000)
@@ -312,6 +326,7 @@ def test(extended,assets):
     m.u.mem_write(R+0x714,b'\x08')
     m.u.mem_write(R+0x18,b'\x01')
     m.u.mem_write(R+0x82e,b'\x05')
+    m.u.mem_write(R+0xd5,b'\x04')
     arm.u.mem_write(0x100000,struct.pack('<7I',0,0,41,0,0,0,0))
     arm.run(0xdd30,0x100000)
     assert arm.layers[0]==(0,0,800,480),arm.layers
@@ -388,6 +403,7 @@ def test(extended,assets):
     arm.rx(pkt)
     for _ in range(20):arm.msg(0x13,0x13)
     assert pixel(550,21)==0x75d7a3
+    assert pixel(665,18)==0x69f7b7 and pixel(671,18)==0x121231
     assert all(pixel(528,130+144*r)!=0xa6a6cd for r in range(3))
     assert arm.levels[-1]==7
     arm.key_ok=True
@@ -429,16 +445,35 @@ def test(extended,assets):
     assert arm.levels[-4:]==[11,10,9,8]
     assert arm.key_queries.count(6)==1
     arm.tap(201,318)
-    arm.msg(0x2130,1)
+    # Reproduce expiry of active mode at 09:00 on external power. Execute
+    # the STM32 transition and pass the actual event via both stock windows.
+    m.u.mem_write(R+0xc8,bytes([2,2,2,2]))
+    m.u.mem_write(R+0xd1,b'\x01')
+    m.u.mem_write(R+0x128,b'\x09')
+    m.u.mem_write(R+0xe0,b'\x01\0')
+    m.tx.clear()
+    m.call(0x1e40)
+    m.call(0x1ea8)
+    m.call(0x1fd4)
+    assert m.tx==[bytes.fromhex('55 aa 87 02 44 bb')],m.tx
+    arm.power_event(m.tx[0])
+    assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 15 44 bb')
+    arm.rx(pkt)
     queries=len(arm.key_queries)
     for _ in range(20):arm.msg(0x13,0x13)
-    assert len(arm.key_queries)==queries
-    assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 15 44 bb')
+    assert arm.sent[-1]==poll and len(arm.key_queries)>queries
+    assert pixel(550,21)==0x75d7a3
+    arm.tap(250,110)
+    assert arm.word(0x200018)==1
+    arm.power_event(bytes.fromhex('55 aa 87 03 44 bb'))
+    assert not arm.power and arm.sent[-1]==bytes.fromhex('55 aa 02 01 14 44 bb')
+    arm.power_event(bytes.fromhex('55 aa 87 01 44 bb'))
+    assert arm.sent[-1]==bytes.fromhex('55 aa 02 01 13 44 bb')
     arm.check_splash(assets,shutdown=True)
     arm.save('emulated-shutdown.bmp')
-    arm.msg(0x2130,0)
-    for _ in range(8):arm.msg(0x13,0x13)
-    assert arm.power==[1] and arm.sent[-1]==bytes.fromhex('55 aa 02 01 14 44 bb')
+    # A missing physical power cut must not latch the splash forever.
+    for _ in range(140):arm.msg(0x13,0x13)
+    assert arm.sent[-1]==poll and pixel(550,21)==0x75d7a3
     arm.msg(1)
     assert arm.ctx==0
     print('ARM926 lifecycle and dashboard passed. Extended:',extended,'render calls:',arm.screens)

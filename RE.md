@@ -118,6 +118,22 @@ The Allwinner opens port 2 at 9,600 baud in `C8BC` and starts a worker at `C81C`
 | `55 AA 81 … 44 BB` | 26-byte status. Fixed envelope with no separate checksum in this builder. |
 | `55 AA 84/85/87 … 44 BB` | Other compact replies and event notifications. The stock parser dispatches `87` by subtype at `C714`. |
 
+### Display power events and battery
+
+During a stuck shutdown picture, SWD showed daytime duty mode 3, an expired activity timer, an advancing RTC, Wi-Fi state 5, battery level 4 and a clear shutdown flag at SRAM `+DA`. The [emulator regression](re/check_arm.py) executes the STM32 timeout and mode transition (`1E40`, `1EA8`, `1FD4`) and feeds its real event through the stock Allwinner parser and both window callbacks. The previous image stopped polling after this event. The replacement keeps handling input, brightness and sensor requests.
+
+| STM32 notification | Melis message | Dashboard action |
+| --- | --- | --- |
+| `87 02` | `2130`, key 1 | Acknowledge with `02 01 15` and keep monitoring |
+| `87 03` | `2130`, key 0 | Acknowledge with `02 01 14` and keep monitoring |
+| `87 01` | `2112` | Show shutdown art and acknowledge with `02 01 13`. Resume after 700 GUI ticks if power remains on |
+
+After installing the updated dashboard, two successive observation windows showed the activity counter at `+E0` fall to 2 then refresh to 52, and fall to 1 then refresh to 57. Mode 2 and radio state 5 were present at each sample. These were spot checks. A short intermediate transition is possible. The counter can approach expiry between requests, so the mode event handler must remain responsive.
+
+The factory long-press path at `5B70` schedules a hardware power cut after five slow ticks. A short press or a duty-cycle transition can generate a display mode notification. The controller retains its own low-battery handling.
+
+The gauge copies the filtered ADC bin at SRAM `+D5` from the status builder at `0BBC`. It fills zero to five segments. Missing or reserved values display a dash. The values do not establish a percentage or remaining runtime. The two high bits in byte 19 are kept separate from the level. Their charging interpretation remains unverified.
+
 ### Status reply
 
 The radio nibble and sensor fields below are verified against the two sides of the link. Bytes 3–23 are packed fields. A decoder that simply treats the first words as unsigned 16-bit integers will include unrelated flags.
@@ -135,7 +151,7 @@ The radio nibble and sensor fields below are verified against the two sides of t
 | 16 | High nibble is radio state, low bit depends on a saved setting | Unchanged |
 | 17–18 | Packed status nibbles | Big-endian PM10 |
 | 19 | Minute in low 6 bits. Upper bits reflect supply inputs | Unchanged |
-| 20 | Hour in low 5 bits. Upper bits include ADC level | Unchanged |
+| 20 | Hour in low 5 bits. Battery level = `b[20] >> 5`, valid 0–5 | Unchanged |
 | 21–23 | Bytes from `+159…+15B` | Day, month, year since 2000, each masked with 127. High bits flag missing PM, missing gas and the extension marker respectively |
 | 24–25 | `44 BB` | Unchanged |
 
@@ -163,7 +179,9 @@ USART4 packets begin `A5 A5 5A 5A`. A 16-bit little-endian additive sum, a 16-bi
 | 1005 | MCU → radio | Time request from ROM offset `5520`. |
 | 1006 | Radio → MCU | Eight-byte calendar packet handled at `4CD8`, committed at `53F4`. |
 
-The Allwinner setup command contains no network credentials. It asks the STM32 to send operation 1000 with an empty payload. The personal build's network label is informational. To verify automatic reconnection, configure the radio once, check the router's client list and restart the meter without opening setup. Verify the same device rejoins the intended network. A connected icon alone cannot confirm which SSID it joined.
+The Allwinner requests setup using opcode 1000 with an empty payload via the STM32. The [Linux setup helper](wifi-setup.py) supplies the credentials over the air. Neither display build embeds an SSID. Only a verified radio report could identify the associated network or signal strength. The observed four-byte status carries no such fields.
+
+The upper nibble of byte 16 in the screen packet combines link and setup status. Values 1 and 5 indicate the local Wi-Fi stage, 2 and 6 indicate the connected stage, 3 indicates setup, 4 indicates joining and 7 indicates a setup timeout. Zero means offline. A missing packet or unrecognized value yields an unknown state. Setup can produce the same value while pending and acknowledged. The UI waits for a transition through setup or joining before returning to the status screen.
 
 On a transition into radio state 5 the STM32 requests time even without a touchscreen setup command. The periodic routine at `4D74` requests another update after 600 slow ticks while connected. The [read-only radio check](re/watch_radio.py) exercises these paths on both MCU images offline by default. After building the UART companion, run `source re/env.sh` and `python3 re/watch_radio.py`. With a supported NanoDAP, the project OpenOCD installation and `LAM01_DAP_SERIAL` configured, `python3 re/watch_radio.py --watch 10` samples the running meter for ten seconds. These RAM snapshots can miss intervening radio packets. A stored clock value does not establish a fresh network sync.
 
@@ -177,6 +195,27 @@ The test runs the original USART4 parser and radio state machine, then the actua
 
 The factory firmware also contains remote commands, status and history replies. The standalone build consumes USART1 input and returns from its transmit routine, filters the UART4 dispatch to 1001/1004/1006 and allows only the two exact 12-byte ROM requests out through its UART4 wrapper. This removes the identified host paths for purifier control and measurement uploads. The radio remains an independent computer. No claim is made about its own connections, and a vendor service may require packets the standalone host now omits.
 
+### Live UART4 check with the stock STM32
+
+The NanoDAP accessed the running MCU over SWD. PA0 and PA1 both selected AF4, with USART4 enabled for TX and RX at 9,600 baud. The test sent bytes through the MCU's transmit register and left the stock receive interrupt running. It checked the [USART idle flag](https://www.st.com/resource/en/reference_manual/rm0091-stm32f0x1stm32f0x2stm32f0x8-advanced-armbased-32bit-mcus-stmicroelectronics.pdf#page=762) after clearing it before each transmission. This detects a received burst even if the stock parser discards its contents.
+
+- The [MediaTek version query](https://device.report/m/19e268cbf64772d16761b83e63be9e6f29e293b580a5ec41bf676f332a1fb2af) `AT#Ver` with CRLF and with LF produced no detected reply in five seconds each. This result applies only to the running firmware in its normal disconnected state.
+- The stock 1005 request from offset `5520` produced a valid 1006 frame within 250 ms. This confirms bidirectional communication. While disconnected the payload was eight `FF` bytes. **Avoid requesting time offline on stock firmware.** The stock handler accepted this as a calendar and the observed RTC date jumped to 2065-09-15. The PC supplied the correct local time afterward via the normal MCU clock task.
+- The UART companion now checks the length and calendar fields at the shared IRQ call site `632A`. The smaller standalone filter rejects invalid seconds including the observed sentinel. Run `python3 re/test_radio_clock.py` after building both images to exercise the actual interrupt path with valid, offline and leap-day frames. The UART companion was installed and the running clock matched local time on the bench. Invalid packets were tested offline.
+
+### Stock radio provisioning verified on the bench
+
+The [WT1SBS manual](https://github.com/wvdv2002/BEOK-BOT313-Wifi-Thermostat/blob/master/pdf/Broadlink-wt1sbs-wifi-module.pdf) describes SmartConfig and UART passthrough. The module identification is based on the teardown. Repeating the normal setup request produced two acknowledgments but no detectable setup AP on this unit.
+
+The working method used the following sequence without a phone, vendor account or firmware write.
+
+1. Connect the PC's Wi-Fi adapter to the target 2.4 GHz WPA2 network. The Ethernet connection alone is insufficient for the wireless setup transmission.
+2. Invoke the normal setup action once. The stock STM32 sent opcode 1000 over USART4 and received 1001. Confirm setup state 3 with raw status 0.
+3. Use [BroadLink SmartConfig 2](https://docs.ibroadlink.com/public/sdk_demo/sdk_demo_readme_wifi_config/) on that Wi-Fi interface. The local test used the [official demo's library](https://github.com/ibroadlink/APPSDK_Android_Demo/blob/master/app/build.gradle) BLLetCoreAndroid 2.14.10 in an offline emulator, sending the resulting timed UDP packets only over the selected adapter. Credentials travel over the air and other listening devices may receive them. The STM32 carries setup and status messages. No serial command for passing the SSID and password was established.
+4. The observed 1004 values were 0 → 1 → 2 → 3. Transmission stopped at 2 after about 17 seconds. At 3 the STM32 requested time and received a valid 1006. A checksummed BroadLink discovery reply identified the air meter on the target Wi-Fi. Discovery from Ethernet yielded no reply. After a user restart the radio returned to state 5 with setup clear and a time reply, without repeating provisioning.
+
+The module reported UTC+8 even after a local discovery packet with the host's timezone. For a WT1 with this behavior and a Central European installation, build the optional companion with `WT1_CET=1 bash uart/build.sh`. It converts each valid network calendar to CET/CEST using the last Sundays of March and October. Leave this option off with a radio that already supplies local time. No credential is compiled into the companion.
+
 ### Optional ESP32 clock
 
 The [optional source](dashboard/clock/src/main.cpp) uses [Espressif SNTP](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/system_time.html#sntp-time-synchronization) and the existing 1006 message. It waits for the first successful SNTP callback and explicit USB arming, then sends on sync and at hourly intervals while Wi-Fi is connected. It has no measurement input. It defaults to UTC. Define `CLOCK_TZ` as a quoted POSIX time-zone string when building if local civil time is preferred.
@@ -186,6 +225,8 @@ The PlatformIO `s3` environment built successfully for an ESP32-S3 DevKitC-1. Co
 **Physical isolation is essential.** The prospective connection is the chosen ESP32 TX (default GPIO17) to the STM32 USART4 RX net (PA1), plus a common ground. First confirm the net and voltage. Physically isolate the original radio's TX output. Never join two actively driven TX outputs or connect supply outputs together. Keep the ESP32 disconnected from the monitor until the outgoing waveform has been checked independently. The USB tool sends no time command until `ARM` is confirmed. USB `STOP` or reboot disarms the output. A clock-only source can set the RTC even though it sends no radio connection-state message, so the original Wi-Fi badge may remain offline.
 
 ## Allwinner boot and display
+
+The compressed application has a fixed 67,892-byte slot. The packer clears the unused 148-entry ID3 genre table at `35A48–366FF` in the replacement app section. It verifies both end markers, leaves addresses intact and compares every extracted file after packaging.
 
 | Absolute NOR offset | Content |
 | --- | --- |
@@ -272,4 +313,4 @@ Once hardware is assembled for a test, trace accessible pads with power off, ver
 
 Record all eight bits at 1 MS/s for about 45 seconds, leaving unused channels disconnected. Save as a sigrok session. Run `python3 re/trace.py capture.sr > link.csv`. The decoder groups 9,600-baud bursts on D0–D3, recognizes known packet lengths and verifies the radio sum. Times inside a burst assume adjacent bytes. Compare the cadence against the screen and check for periodic missing replies. A 45-second recording covers the first periodic activity request. A separate two-minute run checks that monitoring continues across the idle timeout.
 
-**Open work.** Confirm cold boot, render latency, color order, touch gestures, 100-tick cadence, radio provisioning, real date retention, charge and button behavior, and multi-hour stability on the device. Characterize the light sensor, actual power nets, remaining purifier fields and standalone radio behavior if required. The work recovers the sensor-to-screen path and provides testable firmware. A complete source-level reconstruction of every driver, radio and boot stage remains outside the verified results.
+**Open work.** Measure render latency, color order, touch gestures, 100-tick cadence, date retention, charge and button behavior, and multi-hour stability on the device. Characterize the light sensor, actual power nets, remaining purifier fields and standalone radio behavior if required. The work recovers the sensor-to-screen path and provides testable firmware. A complete source-level reconstruction of every driver, radio and boot stage remains outside the verified results.

@@ -25,7 +25,7 @@ typedef struct {
     unsigned count,end,first,window,history,cursor;
     int startx,starty,lastx,dragging;
     unsigned startend;
-    int wifi,popup,pair,stale,fullclock,preview;
+    int wifi,popup,pair,stale,fullclock,preview,battery,listening;
     unsigned clock,motion[3];
     int clock_valid,clock_fixed,intensity[3];
     int clipped,art_grade[3];

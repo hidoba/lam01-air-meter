@@ -66,6 +66,45 @@ void rx(void){
     B->age=0;B->reply=word;
     if((word>>16)>0x6000)stop();
 }
+/* The offline radio can return a checksummed 1006 full of FF bytes.
+ * The stock ISR stages the calendar and queues action 3 for the main loop.
+ * Cancel an invalid update before returning from the shared USART IRQ. */
+void radio_rx(void){
+    volatile u8 *const action=(volatile u8*)0x20000831;
+    CALL(0x08004758);
+    if(*action!=3 || *(volatile u8*)0x20000674!=0 ||
+       *(volatile uint16_t*)0x20000676!=1006) return;
+    const volatile u8 *const p=(const volatile u8*)0x20000630;
+    static const u8 days[]={31,28,31,30,31,30,31,31,30,31,30,31};
+    unsigned year=p[0]+256u*p[1], month=p[7], day=p[6];
+    if(REG(0x2000062c)!=8 || year<2000 || year>2099 ||
+       p[2]>59 || p[3]>59 || p[4]>23 || p[5]<1 || p[5]>7 ||
+       month<1 || month>12 || day<1 ||
+       day>days[month-1]+(unsigned)(month==2 && year%4==0)){
+        *action=0;
+        return;
+    }
+#ifdef WT1_CET
+    /* This WT1 sends UTC+8. EU transitions occur at 01:00 UTC, or
+     * 09:00 on the last Sunday of March and October on that clock. */
+    unsigned hour=p[4], weekday=p[5];
+    unsigned passed=weekday==7 ? day>=25 && hour>=9 : day>=25+weekday;
+    unsigned summer=(month>3 && month<10) || (month==3 && passed) ||
+                    (month==10 && !passed);
+    unsigned delta=7-summer;
+    if(hour<delta){
+        if(year==2000 && month==1 && day==1){*action=0;return;}
+        hour+=24;
+        weekday=weekday==1 ? 7 : weekday-1;
+        if(--day==0){
+            if(--month==0){month=12;year--;}
+            day=days[month-1]+(unsigned)(month==2 && year%4==0);
+        }
+    }
+    *(volatile u8*)0x20000854=hour-delta;
+    REG(0x2000085c)=weekday|(month<<8)|(day<<16)|((year-2000)<<24);
+#endif
+}
 /* Filter at the common send routine, including the unsolicited startup
  * notification at 0x58d0 and the power-state messages. */
 void send_stock(const u8*data,u32 len){

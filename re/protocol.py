@@ -6,6 +6,8 @@ def status(packet):
         raise ValueError('expected one complete LAM01 status')
     co2,hcho,_,pm=struct.unpack_from('>HHBH',packet,3)
     v=dict(co2=co2&8191,hcho100=hcho&16383,pm25=pm,hour=packet[20]&31,minute=packet[19]&63,radio=packet[16]>>4)
+    level=packet[20]>>5
+    v['battery']=level if level<=5 else None
     if packet[23]&128 and packet[7]&128:
         v.update(day=packet[21]&127,month=packet[22]&127,year=2000+(packet[23]&127),second=packet[7]&63,
                  pm1=int.from_bytes(packet[14:16],'big'),pm10=int.from_bytes(packet[17:19],'big'))
