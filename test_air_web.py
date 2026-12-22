@@ -181,6 +181,28 @@ class WebTests(unittest.TestCase):
                 h._record(db, (clock.return_value, *values))
                 self.assertFalse(db.execute('SELECT 1 FROM samples WHERE t=?',(now,)).fetchone())
 
+    def test_retry_after_future_clock(self):
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch('air_web.time.time',return_value=200000) as clock,
+              patch('air_web.time.monotonic',return_value=0) as tick):
+            path=Path(tmp)/'history.sqlite'
+            h=web.History(path)
+            values=web.decode(reply())
+            with sqlite3.connect(path) as db:
+                h._record(db,(200000,*values))
+                h._record(db,(200000,*values))
+                db.execute("""CREATE TEMP TRIGGER fail BEFORE INSERT ON samples
+                           BEGIN SELECT RAISE(ABORT,'storage unavailable'); END""")
+                clock.return_value,tick.return_value=400000,5
+                h._record(db,(400000,*values))
+                db.execute('DROP TRIGGER fail')
+                clock.return_value,tick.return_value=200310,310
+                h._flush(db)
+                h._record(db,(200310,*values))
+                for table in ('samples','superseded'):
+                    self.assertTrue(db.execute(f'SELECT 1 FROM {table} WHERE t=200000').fetchone())
+                self.assertEqual([r[0] for r in h.snapshot(0)['rows']],[200000,200310])
+
     def test_retry_before_clock_reload(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1100) as clock:
             path=Path(tmp)/'history.sqlite'

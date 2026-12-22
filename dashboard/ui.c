@@ -218,7 +218,7 @@ void add(Screen*s,Sample q){
         if(elapsed>limit||elapsed>=CAP){
             // A discontinuous clock (e.g. DST) cannot share the same
             // seconds axis. Start a new segment at the corrected time.
-            s->first=s->count=s->cursor=s->history=s->dragging=0;
+            s->first=s->count=s->cursor=s->history=s->dragging=s->aligned=0;
         }else{
             if(gap||(s->fullclock&&elapsed>6))
                 prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;

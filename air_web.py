@@ -118,9 +118,9 @@ class History:
         if len(self.pending) == self.pending.maxlen:
             print("Storage backlog full. Dropping oldest unsaved reading.", flush=True)
         self.pending.append(row)
-        self._flush(db)
+        self._flush(db, fresh_tick=tick)
 
-    def _flush(self, db):
+    def _flush(self, db, fresh_tick=None):
         if not self.pending:
             return
         now = self.pending[-1][0]
@@ -131,11 +131,13 @@ class History:
                 for pending in self.pending:
                     db.execute("INSERT INTO superseded SELECT * FROM samples WHERE t=?", (pending[0],))
                     db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", pending)
-                if time.monotonic() - self.stable_since >= CLOCK_GRACE:
+                # A queued timestamp may come from an earlier clock jump.
+                # Only a fresh acquisition can authorize retention cleanup.
+                if fresh_tick is not None and fresh_tick - self.stable_since >= CLOCK_GRACE:
                     db.execute("DELETE FROM superseded WHERE t < ?", (now - DAY,))
                     db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
             self.pending.clear()
-            if self.revisit is not None and now >= self.revisit:
+            if fresh_tick is not None and self.revisit is not None and now >= self.revisit:
                 with self.lock:
                     self._reload(db, now)
                     self.revision += 1

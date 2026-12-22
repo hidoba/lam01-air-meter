@@ -446,6 +446,11 @@ static void check_jumps(void){
             add(&s,q);
             assert(s.count==1&&s.end==1&&s.first==1&&s.ring[1].clock==q.clock);
             assert(!s.history&&!s.cursor&&!s.dragging&&s.batches[0][PM].last==5*PLOT_SCALE);
+            if(!dated){
+                q.clock+=60;q.v[PM]=1;add(&s,q);
+                assert(s.count==2&&s.ring[1].clock+1==q.clock);
+                assert(s.batches[0][PM].last==3*PLOT_SCALE);
+            }
         }
     }
 }
