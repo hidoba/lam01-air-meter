@@ -58,7 +58,9 @@ static void check_scale_and_motion(int preview){
         assert(changed[0]&&changed[1]&&changed[2]);
     }
     s.history=1;s.end=61;draw(&s);
-    assert(pixel(54,175-80*118/90)==0xff586d);
+    // The old spike re-enters at the left edge, without shrinking the line.
+    assert(pixel(54,51)==0xff586d);
+    assert(pixel(485,175-8*118/12)==0xffdc79);
     s.history=0;s.end=62;
     Sample zero={43201,{0,950,10},0,3};
     add(&s,zero);draw(&s);
@@ -73,6 +75,54 @@ static void check_scale_and_motion(int preview){
         assert(pixel(485,319-(ppm[i]-400)*118/1200)==color[i]);
     }
 }
+static void check_axes(void){
+    const int steps[]={15,300,600,3600,14400};
+    const int span[]={60,900,3600,21600,86400};
+    // A real-world 02:28 end time, a brief 24 reading and a sustained 15.
+    unsigned start=stamp(2026,12,20,2,28,0);
+    s.battery=4;s.wifi=2;
+    for(int i=0;i<CAP;i++){
+        Sample q={start+i,{15,721,7},9,19};
+        if(i==43200)q.v[PM]=24;
+        add(&s,q);
+    }
+    draw(&s);
+    assert(pixel(485,175-15*118/18)==0xffdc79);
+    assert(pixel(54+431/2,51)==0xff586d);
+    assert(s.ring[43201].v[PM]==24);
+
+    for(int w=0;w<5;w++){
+        s.window=w;
+        for(int t=0;t<3;t++){
+            int seconds=t==0?8880:t==1?0:steps[w]-1;
+            s.ring[s.end%CAP].clock=seconds;
+            draw(&s);
+            for(int x=54;x<=485;x++){
+                unsigned expected=0x111037;
+                for(int ago=seconds%steps[w];ago<=span[w];ago+=steps[w])
+                    if(x==54+(span[w]-ago)*431/span[w])
+                        expected=(seconds+86400-ago)%86400?0x353668:0x817bb8;
+                for(int r=0;r<3;r++){
+                    unsigned c=pixel(x,57+144*r);
+                    if(r==PM&&w==4&&x==54+431/2)continue; // spike covers this grid pixel
+                    if(expected==0x111037)assert(c!=0x353668&&c!=0x817bb8);
+                    else assert(c==expected);
+                }
+            }
+        }
+    }
+    // A different peak distribution in scrollback, plus a missing sample.
+    s.window=1;s.history=1;s.end=43251;
+    draw(&s);
+    assert(pixel(485,175-15*118/18)==0xffdc79);
+    s.history=0;s.end=s.count;
+    for(int i=0;i<11;i++){
+        Sample q={start+CAP+i,{i?300:MISS,721,7},10,19};
+        add(&s,q);
+    }
+    draw(&s);
+    assert(pixel(485,175-300*118/350)==0xff586d);
+}
 static u8 *load(const char*file){
     FILE *f=fopen(file,"rb");assert(f);
     assert(fseek(f,0,SEEK_END)==0);
@@ -84,6 +134,32 @@ static u8 *load(const char*file){
     assert(artwork_valid(data,n));
     return data;
 }
+static void check_density(int preview){
+    const int pm[]={5,15,50},co2[]={500,1000,2000};
+    int previous=0;
+    for(int i=0;i<3;i++){
+        Sample q=s.ring[s.end%CAP];
+        q.v[PM]=pm[i];q.v[CO2]=co2[i];
+        q.fine=q.coarse=MISS;
+        replace_latest(&s,q);
+        for(int j=0;j<90;j++)advance_motion(&s,5);
+        draw(&s);
+        // Count changed background pixels away from the title, gauge and digits.
+        int particles=0;
+        for(int y=47+42;y<47+130;y++)for(int x=704;x<783;x++)
+            if(pixel(x,y)!=s.tiles[PM][(y-47)/3][(x-500)/3])particles++;
+        assert(particles>previous*2);
+        previous=particles;
+        const u8*strip=draw_strip(&s);
+        for(int y=0;y<2*144;y++)
+            assert(!memcmp(strip+HEADER+(STRIP_H-1-y)*STRIP_W*3,
+                s.bmp+HEADER+((H-1-STRIP_Y-y)*W+STRIP_X)*3,STRIP_W*3));
+        if(!preview)continue;
+        char path[80];
+        snprintf(path,sizeof(path),"dashboard/build/density-%d.bmp",i);
+        save(path);
+    }
+}
 static void demo(void){
     s.battery=4;s.wifi=2;
     static const int key[][3]={
@@ -92,7 +168,7 @@ static void demo(void){
         {4,1210,3},{4,796,2},{5,566,2},{5,635,2},{14,793,3},{21,909,4},
         {11,1020,7},{7,910,5},{4,948,12},
     };
-    unsigned start=stamp(2026,12,20,12,0,0);
+    unsigned start=stamp(2026,12,20,2,28,0);
     for(unsigned i=0;i<CAP;i++){
         unsigned part=i/4320, frac=i%4320;
         Sample q={start+i,{0,0,0},3,8};
@@ -110,6 +186,19 @@ static void demo(void){
     tap(26,22);draw(&s);save("dashboard/build/wifi-status.bmp");
     tap(480,316);draw(&s);save("dashboard/build/wifi-setup.bmp");
     tap(217,318);
+    // An isolated peak in a day's worth of otherwise moderate PM readings.
+    for(unsigned i=0;i<CAP;i++){
+        Sample q=s.ring[(s.first)%CAP];
+        q.clock+=86400;
+        q.v[PM]=6+q.v[PM]/4;
+        if(q.v[PM]>15)q.v[PM]=15;
+        if(i==20300)q.v[PM]=24;
+        if(i>82000)q.v[PM]=12+(i-82000)/1200;
+        q.fine=6;q.coarse=q.v[PM]+4;
+        add(&s,q);
+    }
+    for(int i=0;i<80;i++)advance_motion(&s,5);
+    draw(&s);save("dashboard/build/pm-spike.bmp");
     draw_power(&s,0,256);save("dashboard/build/boot-demo.bmp");
     draw_power(&s,1,256);save("dashboard/build/shutdown-demo.bmp");
 }
@@ -131,6 +220,9 @@ int main(int argc,char**argv){
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
+    init(&s);if(assets)artwork_attach(&s,assets);
+    check_axes();
+    check_density(0);
     init(&s);if(assets)artwork_attach(&s,assets);
     check_scale_and_motion(argc>2);
     init(&s);if(assets)artwork_attach(&s,assets);
@@ -202,6 +294,7 @@ int main(int argc,char**argv){
     if(argc>2){
         init(&s);if(assets)artwork_attach(&s,assets);
         demo();
+        check_density(1);
     }
     free(assets);
     printf("Stock/extended status, clock, pairing, charts, scrollback and rendering passed. Screen bytes %zu\n",sizeof(s));

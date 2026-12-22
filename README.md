@@ -9,10 +9,11 @@ A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
 - Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows connection status, the current time and a five-segment battery gauge. Tap the Wi-Fi icon for details and setup. A dash inside the battery means the reading is unavailable.
-- Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 scales to the highest visible sample with about 12.5% headroom rounded up. [Example with PM2.5 between 8 and 10](dashboard/assets/pm-scale.png).
+- Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 uses the 99th percentile of visible readings with about 17% headroom. A triangle at the top marks a peak above the scale. [Example of a reading of 15 and a brief spike to 24](dashboard/assets/pm-spike.png).
+- The grid follows the clock across all three charts. The 24-hour view labels 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00. A dotted line marks midnight. The shorter ranges use hour, ten-minute, five-minute and fifteen-second intervals. The factory STM32 and UART bridge report hours and minutes, so sub-minute timing is approximate.
 - Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
 - The [automatic backlight](RE.md#automatic-backlight) smooths eight sensor samples, checks for missed brightness changes and uses the brightest factory setting in strong light. Missing status replies show dashes and turn the dot beside the clock red.
-- Current readings drive the motion in the right-hand panels. Particles, mesh and smoke span the full height of their colored panels. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
+- Current readings drive the motion in the right-hand panels. More PM2.5 adds brighter flecks and higher CO₂ tightens the mesh. The visual effects use the selected readings when inspecting history. If the sky artwork cannot load, the renderer draws a simple planet and mountain ridges.
 - Both power screens read their artwork from a dedicated MINFS resource. The default uses the supplied glitchcore pixel art. The local personal build uses the two optional images in `.private/`.
 
 ## Screenshots
@@ -26,6 +27,12 @@ These 800 × 480 frames use the public artwork and simulated readings. Select an
 | Automatic PM2.5 scale | Wi-Fi status | Wi-Fi setup |
 | --- | --- | --- |
 | ![PM2.5 readings between 8 and 10](dashboard/assets/pm-scale.png) | ![Wi-Fi connection status and meter clock](dashboard/assets/wifi-status.png) | ![Wi-Fi setup instructions](dashboard/assets/wifi-setup.png) |
+
+### Air quality effects
+
+The same renderer shows PM2.5 at 5, 15 and 50 µg/m³ and CO₂ at 500, 1,000 and 2,000 ppm from left to right.
+
+![Three densities of airborne particles and the CO₂ mesh](dashboard/assets/density.png)
 
 The [one-time UART build](uart/README.md) shows the startup artwork from the first shell frame. A five-segment bar and seconds appear over the same image, then the dashboard opens directly. The ordinary dashboard-only build replaces the countdown and keeps the existing early shell logo.
 

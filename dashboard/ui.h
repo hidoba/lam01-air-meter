@@ -36,6 +36,7 @@ typedef struct {
     u8 strip[HEADER+STRIP_W*STRIP_H*3];
     Bucket batches[SAMPLE_BATCHES][3];
     Bucket columns[432];
+    int bins[256];
     u32 tiles[3][46][TILE_COLUMNS];
 } Screen;
 void init(Screen *);

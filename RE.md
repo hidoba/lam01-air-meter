@@ -267,9 +267,27 @@ The [native adapter](dashboard/melis.c) keeps startup and the parent window, UAR
 
 The old scene at `1FAE8` branches to compiled ARM926 code placed beginning at `12404`. The constructor at `208B4` still loads the GUI table pointer from `2053C`. A broader emulation test caught that dependency. The packager now preserves the original trailing literal pool and checks static PC-relative loads from outside the replaced region.
 
-The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 3,139,648 bytes, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
+The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 3,140,668 bytes on ARM, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
 
 The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. The one-second assumption still needs measurement. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
+
+### Plot scales and time labels
+
+The dashboard uses the [Hanshow weather station’s day layout](https://github.com/hidoba/hanshow-weather-station/blob/main/firmware/esp32/src/render.cpp#L274-L287) as a reference. Each plot uses the clock at the right edge of the visible window. The first tick back from that edge falls at the previous multiple of the tick interval, or at the edge for an exact match. All traces and labels use the same positions. Midnight receives a single contrasting dotted grid line. The header leaves space for Wi-Fi and omits Yesterday when that section is too narrow.
+
+| Range | Tick interval |
+| --- | --- |
+| 1 min | 15 seconds |
+| 15 min | 5 minutes |
+| 1 h | 10 minutes |
+| 6 h | 1 hour |
+| 24 h | 4 hours |
+
+One sample slot still represents a nominal second. The stock and bridge packets only identify the minute. The clock aligns the labels, but the elapsed time between samples depends on the physical polling rate.
+
+PM2.5 starts at zero. Two passes over the visible valid samples select the nearest-rank 99th percentile using 256 reusable counters. For 30–99 valid samples the renderer discounts a single peak. Below 30 it uses the maximum. The axis adds one sixth of the selected value rounded up, with at least one unit of headroom. For example, 15 yields 18. An upward triangle marks each column containing an off-scale sample, colored by its actual grade. The ring and numeric readout retain the original value.
+
+The right-side effects follow the smoothed reading. PM2.5 uses a stable sequence of particle seeds, with about 60, 256 and 872 candidate flecks at 5, 15 and 50 µg/m³. Edges and foreground text obscure some. CO₂ uses two intersecting waves with a decreasing wavelength, sampled at the existing 3 × 3 tile resolution. The gain falls behind the digits for contrast.
 
 ## Image integrity and verification
 

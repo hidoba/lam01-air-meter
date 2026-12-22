@@ -254,7 +254,7 @@ static int grade(int sensor,int value){
 }
 static int strength(int sensor,int value){
     if(value==MISS)return 0;
-    int a=bottom[sensor],b=upper[sensor],c=motion_max[sensor];
+    int a=bottom[sensor],b=upper[sensor],c=sensor==CO2?2500:motion_max[sensor];
     return clamp(value<=b?20+(value-a)*148/(b-a):168+(value-b)*88/(c-b),20,256);
 }
 static int wave(unsigned p){return sine_lut[p&255u];}
@@ -312,12 +312,15 @@ static void prepare_tiles(Screen*s,int row,int level){
     }
     s->art_grade[row]=level+1;
 }
-static int field(int row,unsigned x,unsigned y,unsigned phase){
+static int field(int row,unsigned x,unsigned y,unsigned phase,int power){
     if(row==CO2){
-        int w=wave(2*x+phase)+wave(2*y-phase);
-        int a=wave(7*x+phase+w/3)+wave(5*y-phase+w/4);
-        int b=wave(3*x-4*y+wave(5*x+3*y+phase)/3)+wave(x+3*y+phase);
-        return (3*ridge(a,4)+ridge(b,3))/4;
+        // A warped lattice. Shorter wavelengths tighten the net without
+        // extra tiles or extra passes on the ARM9.
+        int u=((int)x-150)*(104+power)/40, v=((int)y-69)*(104+power)/40;
+        int w=wave(2*x+phase)/3+wave(4*y-phase)/4;
+        int a=wave(u+v+w+phase);
+        int b=wave(u-v+w-phase);
+        return max(ridge(a,2),ridge(b,2));
     }
     int drift=wave(x+y-phase)+wave(3*y+phase);
     int curl=wave(2*x+2*y+phase+drift/3)+wave(3*y-2*x-phase);
@@ -339,12 +342,14 @@ static void backdrop(Screen*s,int row,int y,int level){
         u8*p=pos(s,STRIP_X,y+ty*TILE);
         const int corner=ty==0||ty==HEIGHT/TILE-1;
         const int end=corner?96:98;
-        const int gain=67+power/4;
+        const int gain=row==CO2?107+power/4:67+power/4;
         for(int tx=0;tx<end;tx++,p+=TILE*3){
             u32 rgb=s->tiles[row][ty][tx];
             if(row!=PM&&level!=3){
                 int envelope=clamp((tx-2)*6,0,256);
-                int a=(field(row,(unsigned)tx*TILE,(unsigned)ty*TILE,phase)*gain*envelope)>>15;
+                int a=(field(row,(unsigned)tx*TILE,(unsigned)ty*TILE,phase,power)*gain*envelope)>>15;
+                if(row==CO2&&ty<39&&ty>=4)
+                    a=a*clamp(tx-37,12,32)/32;
                 rgb=mix(rgb,hue,a);
             }
             paint_tile(p,stride,rgb);
@@ -357,15 +362,20 @@ static void backdrop(Screen*s,int row,int y,int level){
     rect(s,788,y+3,6,1,edge);
     rect(s,788,y+HEIGHT-4,6,1,edge);
     if(row!=PM||level==3)return;
-    for(int i=0;i<48+power/4;i++){
-        u32 a=hash(i+301),b=hash(i+700);
-        unsigned p=((a&255u)+phase*(1u+(b&1u)))&255u;
-        int x=520+((a>>8)%290)-(int)(p>>3)+wave((b>>12)+phase)/11;
+    // Stable seeds keep existing flecks moving as new ones appear.
+    // 5, 15 and 50 ug/m3 target 60, 256 and 872 flecks respectively.
+    int count=power<=168?21+power*power/120:256+(power-168)*8;
+    for(int i=0;i<count;i++){
+        u32 a=hash(i+301),b=hash(i+1701);
+        unsigned p=((a&255u)+((s->motion[PM]*(3+(b&7u)))>>6))&255u;
+        int x=519+((a>>8)%302)-(int)(p>>3)+wave((b>>12)+phase)/11;
         int dy=p*162/256-14+wave((a>>24)+phase)/18;
         if(x<STRIP_X+7||x>785||dy<4||dy>132)continue;
-        int width=i%7==0?4:2;
-        u32 rgb=mix(surface(x,level),hue,(76+((a>>20)&63))*min(x-STRIP_X,96)/96);
-        rect(s,x&~1,y+(dy&~1),width,width,rgb);
+        int size=2+((b>>5)&1)+((b&15)==0);
+        int alpha=(90+((a>>20)&127))*min(x-STRIP_X,74)/74;
+        if(dy>=12&&dy<=115&&x<702)alpha=alpha*2/3;
+        u32 base=s->tiles[PM][dy/TILE][(x-STRIP_X)/TILE];
+        rect(s,x,y+dy,size,size,mix(base,digits[level],alpha));
     }
 }
 void advance_motion(Screen*s,unsigned ticks){
@@ -407,6 +417,48 @@ static void merge(Bucket*dest,const Bucket*source){
     dest->low=min(dest->low,source->low);
     dest->high=max(dest->high,source->high);
 }
+// Nearest-rank P99 over actual samples, independent of pixel binning. Walk
+// the high and low bytes separately so even a full day needs just 1 KiB.
+static int pm_limit(Screen*s,int first,int end){
+    int rank=0,prefix=0;
+    for(int shift=8;shift>=0;shift-=8){
+        for(int i=0;i<256;i++)s->bins[i]=0;
+        int n=0,j=first%CAP;
+        for(int i=first;i<=end;i++){
+            int v=s->ring[j].v[PM];
+            if(++j==CAP)j=0;
+            if(v==MISS||(!shift&&(v>>8)!=prefix))continue;
+            s->bins[(v>>shift)&255]++;
+            n++;
+        }
+        if(!n)return 1;
+        // A one-minute chart holds at most 61 samples. Let it discount
+        // one outlier after 30 valid readings, but show all peaks at startup.
+        if(shift)rank=n-max(n/100,n>=30);
+        int k=0;
+        while(rank>s->bins[k])rank-=s->bins[k++];
+        prefix=prefix*256+k;
+    }
+    return prefix+max(1,(prefix+5)/6);
+}
+// All three plots use the same wall-clock boundaries, even in scrollback.
+static void grid(Screen*s,int row,int top,int h,int span){
+    static const int steps[]={15,300,600,3600,14400};
+    int step=steps[s->window];
+    if(!s->clock_valid||!s->count)return;
+    int t=s->ring[s->end%CAP].clock%86400;
+    for(int ago=t%step;ago<=span;ago+=step){
+        int at=(t+86400-ago)%86400,x=X+(span-ago)*P/span;
+        if(at)rect(s,x,top,1,h,0x353668);
+        else dashed(s,x,top,h,0x817bb8,1);
+        if(row==GAS){
+            char label[10];
+            hm(label,at,span==60);
+            int half=width(s,0,label)/2;
+            center(s,min(x,498-half),465,0,at?CONSOLE_MUTED:CONSOLE_INK,label);
+        }
+    }
+}
 static void chart(Screen*s,int row){
     int top=chart_top(row),h=chart_height(row),hi=row==PM?0:motion_max[row],lo=bottom[row];
     int span=spans[s->window],en=(int)s->end,st=en-span;
@@ -423,19 +475,19 @@ static void chart(Screen*s,int row){
                 observe(b,s->ring[i%CAP].v[row]);i++;
             }
         }
-        if(b->first!=MISS){
+        if(row!=PM&&b->first!=MISS){
             int peak=b->high;
-            if(row!=PM&&peak>=motion_max[row])peak+=max(1,peak/12);
+            if(peak>=motion_max[row])peak+=max(1,peak/12);
             hi=max(hi,peak);
             lo=min(lo,b->low);
         }
     }
-    if(row==PM)hi+=max(1,(hi+7)/8);
+    if(row==PM)hi=s->count?pm_limit(s,first,en):1;
     const u32 ink=CONSOLE_MUTED;
     const u32 *pal=line_colors;
     int good=map_y(lower[row],lo,hi,top,h),bad=map_y(upper[row],lo,hi,top,h);
     char str[16];
-    for(int j=0;j<=6;j++)rect(s,X+P*j/6,top,1,h+1,0x353668);
+    grid(s,row,top,h,span);
     rect(s,X,top+h,P+1,1,0x7373aa);
     value(str,row,lo);right(s,42,top+h+5,ink,str);
     if(row==PM){value(str,row,hi);right(s,42,top+5,ink,str);}
@@ -445,12 +497,6 @@ static void chart(Screen*s,int row){
     if(bad>=top+10&&bad<=top+h-15&&good-bad>=16){
         value(str,row,upper[row]);right(s,42,row==PM?max(top+15,bad)+5:bad+5,pal[2],str);
     }
-    int midnight=-1;
-    if(s->count&&s->clock_valid){
-        int secs=s->ring[s->end%CAP].clock%86400,delta=span-secs;
-        if(delta>0&&delta<span)midnight=X+delta*P/span;
-    }
-    if(midnight>=X)dashed(s,midnight,top,h+1,0x55567c,1);
     if(lower[row]<=hi)dashed(s,X,good,P,mix(PLOT_BG,pal[1],100),0);
     if(upper[row]<=hi)dashed(s,X,bad,P,mix(PLOT_BG,pal[2],100),0);
     // The CO2 warning includes the threshold itself. Keep 1499 and 1500
@@ -488,21 +534,13 @@ static void chart(Screen*s,int row){
     }else if(!s->count){
         center(s,X+P/2,top+h/2+7,0,ink,"Waiting for readings");
     }
-    if(row!=GAS)return;
-    unsigned t=s->count?s->ring[s->end%CAP].clock:0;
-    for(int j=0;j<=6;j+=span==60?2:1){
-        int ago=span*(6-j)/6;
-        if(s->clock_valid&&s->count)hm(str,(t%86400+86400-ago)%86400,span<=60);
-        else if(!ago){str[0]='0';str[1]=0;}
-        else{
-            str[0]='-';char*p=num(str+1,span>=3600?ago/3600:span>=900?ago/60:ago,1);
-            *p++=span>=3600?'h':span>=900?'m':'s';*p=0;
-        }
-        if(midnight>=0&&absdiff(X+P*j/6,midnight)<(span==60?81:59))continue;
-        if(j==6)right(s,498,465,ink,str);
-        else center(s,X+P*j/6,465,0,ink,str);
+    // A clipped peak can be a single sample in a column of 200 readings.
+    // Keep its actual grade and the unmodified reading in the history ring.
+    if(row==PM)for(int col=0;col<=P;col++){
+        int peak=s->columns[col].high;
+        if(peak>hi)for(int j=0;j<4;j++)
+            rect(s,X+col-j,top-6+j,1+2*j,1,pal[grade(PM,peak)]);
     }
-    if(midnight>=0)center(s,midnight,465,0,CONSOLE_INK,"00:00");
 }
 /* Six-by-nine bitmap numerals. Rectangles keep every edge on the pixel grid. */
 static const u8 numeral[12][9]={
@@ -595,7 +633,7 @@ static void wifi_icon(Screen*s,int x,int y){
     if(state==OFFLINE)for(int i=-9;i<=9;i++)rect(s,x+i,y-8+i,2,2,0xff586d);
 }
 static void header(Screen*s){
-    u32 bg=0x121231,ink=CONSOLE_INK,muted=CONSOLE_MUTED;
+    u32 bg=0x121231,ink=CONSOLE_INK;
     rect(s,0,0,W,43,bg);
     rect(s,0,42,W,1,0x514887);
     enum WifiState state=wifi_state(s);
@@ -606,12 +644,10 @@ static void header(Screen*s){
         center(s,236,27,0,ink,"Back to live");
     }else if(s->clock_valid&&s->count){
         int secs=s->ring[s->end%CAP].clock%86400,span=spans[s->window];
-        if(secs>0&&secs<span){
-            int x=clamp(X+P*(span-secs)/span,225,475);
-            right(s,x-12,27,ink,"Yesterday");
-            rect(s,x,12,1,18,muted);
-            text(s,x+12,27,0,ink,"Today");
-        }else center(s,269,27,0,ink,"Today");
+        // Centre each day over its visible stretch, reserving room for Wi-Fi.
+        int split=X+P*(span-min(secs,span))/span;
+        if(split>=231)center(s,max(184,(X+split)/2),27,0,ink,"Yesterday");
+        if(split<X+P)center(s,max((split+X+P)/2,split+30),27,0,ink,"Today");
     }
     disk(s,550,21,8,s->stale?0x3c2729:0x24433d);
     disk(s,550,21,4,s->stale?0xff7c72:0x75d7a3);
