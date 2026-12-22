@@ -58,6 +58,11 @@ with sync_playwright() as pw:
         await refresh();
     }""")
     assert page.evaluate('cursor===13606 && end===100000 && shown.length===2')
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + .25*box['width'], y, steps=4)
+    page.mouse.up()
+    assert page.evaluate('cursor===13606 && end===100000')
     for width in (360,1200):
         page.set_viewport_size(dict(width=width,height=760))
         assert page.evaluate("""()=>{

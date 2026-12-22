@@ -163,7 +163,11 @@ for(const p of panels){
   };
   c.onpointermove=e=>{
     if(drag&&(drag.moved||Math.abs(e.clientX-drag.x)>6)){
-      drag.moved=true;move(Math.round(drag.stop-(e.clientX-drag.x)*span/p.width));
+      drag.moved=true;
+      const target=Math.round(drag.stop-(e.clientX-drag.x)*span/p.width);
+      // A pinned 24-hour view may already contain every retained sample.
+      if(target<=stop && rows.length && start<=rows[0][0])return;
+      move(target);
     }
   };
   c.onpointercancel=()=>{drag=null};

@@ -181,5 +181,5 @@ The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emu
 ## Additional offline and bench tools
 
 - Run `bash dashboard/build_web.sh` with Clang 21 and wasm-ld 21 to create a self-contained [display simulation](dashboard/web.html) at `dashboard/preview.html`. This uses the firmware renderer with fallback artwork and synthetic samples. Use `--captures` only for a private preview with your own decoded recordings. With Playwright and its Chromium installed, run `python3 dashboard/check_web.py`.
-- With the matching backups and build dependencies in place, `bash re/verify.sh` runs the offline extraction, index, build, ARM checks and host tests.
+- With the matching backups and build dependencies in place, `bash re/verify.sh` runs extraction, indexing, the public build, ARM checks and host tests in a disposable private directory. Your selected firmware and preview stay unchanged.
 - [Probe identification](nanodap_info.py) queries the MuseLab probe. The [STM32 backup helper](stm32_read.py) requires `LAM01_DAP_SERIAL`. [Example Linux USB rules](udev) include placeholders for your own serial numbers. See the [backup procedure](UPDATES.md#factory-backups) before connecting hardware.
