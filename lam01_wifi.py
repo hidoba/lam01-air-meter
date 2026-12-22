@@ -29,6 +29,11 @@ def provision(network=None):
     if station:
         settings = json.loads(network.read_text())
         data['ssid'],data['password'] = settings['ssid'],settings['password']
+    fields = [data['ssid'], data['password']]
+    if station:
+        fields.append(settings.get('tz', 'UTC0'))
+    if any(not isinstance(value, str) or '\0' in value for value in fields):
+        raise ValueError('Wi-Fi settings must be strings without embedded NULs')
     if (not 1 <= len(data['ssid'].encode('utf-8')) <= 32 or
             not 8 <= len(data['password'].encode('utf-8')) <= 63):
         raise ValueError('Invalid Wi-Fi network or password length')

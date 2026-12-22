@@ -27,6 +27,15 @@ class Provisioning(unittest.TestCase):
             with patch.multiple(wifi, ROOT=root, PRIVATE=private, KEY=private/'credentials.json'):
                 wifi.provision(network)
                 self.assertTrue(clock.exists())
+                header = private/'credentials.h'
+                before = header.read_bytes(), clock.read_bytes()
+                for name in ('ssid','password','tz'):
+                    options = dict(ssid='example', password='test-only')
+                    options[name] = 'test\0extra'
+                    network.write_text(json.dumps(options))
+                    with self.assertRaisesRegex(ValueError, 'NUL'):
+                        wifi.provision(network)
+                    self.assertEqual((header.read_bytes(), clock.read_bytes()), before)
                 wifi.provision()
                 self.assertFalse(clock.exists())
                 self.assertIn('JOIN_NETWORK = false', (private/'credentials.h').read_text())

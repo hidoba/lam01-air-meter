@@ -30,9 +30,9 @@ def images(candidate=None, source=None, uart=False):
         raise ValueError("Candidate manifest mismatch")
     if uart:
         # Validate the ordinary base and reproduce the exact BT1 patch, key
-        # and early splash from local build products before allowing USB I/O.
-        if target != seed(path.with_name("base.bin").read_bytes(), secret()):
-            raise ValueError("UART candidate differs from the local rebuild")
+        # and early splash from archived build products before allowing USB I/O.
+        if target != seed(path.with_name("base.bin").read_bytes(), secret(), objects=path.parent):
+            raise ValueError("UART candidate differs from the archived rebuild")
     else:
         validate(target, stock)
     if before == target or target == stock:

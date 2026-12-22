@@ -28,6 +28,8 @@ The builder stages the complete set and moves an existing build into `dashboard/
 | `dashboard/build/uart/UART-stm32f071.bin` | One-time STM32 image with a bridge added to the verified factory firmware. It omits the optional PM1 and PM10 extension |
 | `dashboard/build/uart/base.bin` | Ordinary dashboard build corresponding to this installation. Use as the first update source |
 | `dashboard/build/uart/SHA256SUMS` | Expected hashes of these three files |
+| `dashboard/build/uart/service.bin` and `service.sym` | Receiver objects required next to the archived NOR and base for an offline `--uart --candidate` audit |
+| `dashboard/build/uart/bridge.bin` and `bridge.sym` | Keep the exact installed bridge objects for SWD version checks. Preserve the whole UART build directory including the ELF files. |
 | `.private/lam01-uart.key` | Generated 32-byte authentication key, mode 0600. Keep it across builds. A replacement key will not match the receiver |
 
 The audit compares files on disk. Check the changed blocks and save a separate recovery copy of the complete `dashboard/build/uart/` directory and the key. A power loss during the first bootloader installation can prevent boot. The journal only covers later dashboard updates.

@@ -3,6 +3,8 @@ from contextlib import nullcontext
 from pathlib import Path
 import os
 import struct
+import shutil
+import tempfile
 import unittest
 from unittest.mock import patch
 import xtw5_lam01 as tool
@@ -99,6 +101,23 @@ class TestAdapter(unittest.TestCase):
         dev=Adapter(target)
         self.simulate(dev,"restore",candidate=candidate,confirm=tool.digest(original))
         self.assertEqual(dev.data,original)
+
+    def test_archived_uart(self):
+        if not tool.NOR.is_file():
+            self.skipTest("build the UART receiver first")
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)
+            for name in (tool.NOR.name, 'SHA256SUMS', 'base.bin', 'service.bin', 'service.sym'):
+                shutil.copyfile(tool.NOR.parent/name, archive/name)
+            candidate = archive/tool.NOR.name
+            with patch('lam01_uart.OUT', archive/'absent'):
+                self.assertEqual(tool.images(candidate, uart=True)[1], candidate.read_bytes())
+                code = archive/'service.bin'
+                data = bytearray(code.read_bytes())
+                data[0] ^= 1
+                code.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, 'archived rebuild'):
+                    tool.images(candidate, uart=True)
 
     def test_uart(self):
         if not tool.NOR.is_file():
