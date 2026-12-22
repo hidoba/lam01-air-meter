@@ -184,6 +184,17 @@ static void check_cadence(void){
     for(unsigned n=s.first;n<=s.count;n++)
         assert(s.ring[n%CAP].clock==(n-s.first)%86400);
 
+    // A full ring survives a 600-second provisional outage corrected to
+    // 500 real seconds. No forecast may overwrite its oldest observations.
+    unsigned oldcount=s.count,first=s.first;
+    s.fullclock=1;s.rate=25;s.minute=stamp(2026,1,1,12,0,0);
+    s.ring[oldcount%CAP].clock=s.minute;
+    s.stale=1;q.v[PM]=MISS;
+    for(int i=0;i<250;i++)add(&s,q);
+    assert(s.count==oldcount+600&&s.first==first);
+    draw(&s);
+    s.stale=0;q.clock=s.minute+500;q.v[PM]=10;add(&s,q);
+    assert(s.count==oldcount+500&&s.first==first+500&&s.ring[s.first%CAP].v[PM]==10);
     // A provisional gap may move the end of a full day, not its cursor.
     s.history=1;s.cursor=s.count-500;
     unsigned cursor=s.cursor;
@@ -241,7 +252,8 @@ static void check_cadence(void){
             }
         }
         assert(s.rate==(unsigned)rate);
-        for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
+        assert(s.missed==1&&s.anchor<s.count);
+        for(unsigned n=2;n<=s.anchor;n++)assert(s.ring[n].clock==58+n);
     }
     for(int slower=0;slower<=1;slower++){
         init(&s);s.clock_fixed=1;
@@ -265,8 +277,9 @@ static void check_cadence(void){
     unsigned last=s.count;
     s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
     for(int i=0;i<30;i++)add(&s,q);
-    assert(s.count==last+72&&s.ring[s.count].clock==191);
-    for(unsigned n=s.count-60;n<=s.count;n++)assert(s.ring[n].v[PM]==MISS);
+    assert(s.count==last+72&&s.anchor==last&&s.end==s.count);
+    s.window=0;draw(&s);
+    for(int col=0;col<432;col++)assert(s.columns[col].first<0);
     init(&s);s.clock_fixed=1;q.v[PM]=17;
     for(int i=0;i<90;i++)add(&s,q);
     for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==s.ring[n-1].clock+1);

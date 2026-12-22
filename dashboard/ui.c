@@ -127,26 +127,23 @@ void add(Screen*s,Sample q){
     q.flags=0;
     if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
     if(s->clock_fixed&&s->count){
-        // A missing reply has no RTC. Age the chart at the estimated rate
-        // until we can replace the provisional gap with its measured length.
-        // HH:MM still bounds a minute even after a change in poll rate.
-        // Only 60 polls exhaust its slots. Estimated seconds are provisional.
-        int stalled=!s->stale&&q.clock==s->minute&&(s->fullclock?(s->polls>=2||s->missed>2):
-            s->polls>=60);
-        if(!s->stale&&!stalled&&s->missed&&s->anchor>=s->first){
-            s->count=s->anchor;
-            for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
+        // A missing reply advances only the visible axis. Do not evict real
+        // samples or overwrite batches until a reply confirms the gap.
+        if(s->stale){
+            if(!s->missed)s->anchor=s->count;
+            if(!s->fullclock)s->polls++;
+            s->count=s->anchor+(++s->missed)*60/s->rate;
+            goto reconcile;
         }
+        unsigned provisional=s->missed?s->count-s->anchor:0;
+        s->count-=provisional;
         Sample prev=s->ring[s->count%CAP];
         unsigned elapsed=q.clock-prev.clock,limit=61+s->missed*6;
-        // A dated clock may repeat once. If it stays stuck, use elapsed
-        // poll time until the next real timestamp.
-        if(s->stale||stalled){
-            if(stalled)s->polls=max(60,s->polls);
-            if(s->stale&&!s->missed)s->anchor=s->count;
-            unsigned n=s->stale?s->missed++:s->polls;
-            if(!s->fullclock||!s->stale)s->polls++;
-            elapsed=(n+1)*60/s->rate-n*60/s->rate;
+        // A dated clock may repeat once. HH:MM lasts up to sixty polls.
+        if(q.clock==s->minute&&(s->fullclock?(s->polls>=2||s->missed>2):s->polls>=60)){
+            unsigned n=s->polls=max(60,s->polls);
+            s->polls++;
+            elapsed=provisional+(n+1)*60/s->rate-n*60/s->rate;
             q.clock=prev.clock+elapsed;
             if(!s->fullclock)q.clock%=86400;
         }else if(s->fullclock){
@@ -199,8 +196,8 @@ void add(Screen*s,Sample q){
             }
             s->polls++;
         }
-        int gap=!s->stale&&s->missed;
-        if(!s->stale)s->missed=0;
+        int gap=s->missed;
+        s->missed=0;
         // A later poll can reclaim the last held slot at :59. The first
         // real reading must retain its own break even if that slot is gone.
         if(gap)q.flags=AFTER_GAP;
@@ -416,8 +413,9 @@ static u32 hash(unsigned x){
     return x;
 }
 static const Sample *selected(const Screen*s){
-    if(!s->end)return 0;
-    return &s->ring[(s->cursor?s->cursor:s->end)%CAP];
+    unsigned n=s->cursor?s->cursor:s->end;
+    if(!n||(s->missed&&n>s->anchor))return 0;
+    return &s->ring[n%CAP];
 }
 static u32 surface(int x,int level){
     return mix(PLOT_BG,panel_colors[level],clamp((x-381)*256/237,0,256));
@@ -601,11 +599,15 @@ static int pm_limit(Screen*s,int first,int end){
     return prefix+max(1,(prefix+5)/6);
 }
 // All three plots use the same wall-clock boundaries, even in scrollback.
+static int end_time(Screen*s){
+    unsigned n=s->missed&&s->end>s->anchor?s->anchor:s->end;
+    return (s->ring[n%CAP].clock+(s->end-n))%86400;
+}
 static void grid(Screen*s,int row,int top,int h,int span){
     static const int steps[]={15,300,600,3600,14400};
     int step=steps[s->window];
     if(!s->clock_valid||!s->count)return;
-    int t=s->ring[s->end%CAP].clock%86400;
+    int t=end_time(s);
     for(int ago=t%step;ago<=span;ago+=step){
         int at=(t+86400-ago)%86400,x=X+(span-ago)*P/span;
         if(at)rect(s,x,top,1,h,0x353668);
@@ -621,6 +623,7 @@ static void grid(Screen*s,int row,int top,int h,int span){
 static void chart(Screen*s,int row){
     int top=chart_top(row),h=chart_height(row),hi=row==PM?0:motion_max[row],lo=bottom[row];
     int span=spans[s->window],en=(int)s->end,st=en-span;
+    if(s->missed)en=min(en,s->anchor);
     int first=max(st,(int)s->first);
     for(int column=0;column<=P;column++){
         Bucket*b=&s->columns[column];
@@ -813,7 +816,7 @@ static void header(Screen*s){
         pill(s,165,4,142,36,0x332a60);
         center(s,236,27,0,ink,"Back to live");
     }else if(s->clock_valid&&s->count){
-        int secs=s->ring[s->end%CAP].clock%86400,span=spans[s->window];
+        int secs=end_time(s),span=spans[s->window];
         // Centre each day over its visible stretch, reserving room for Wi-Fi.
         int split=X+P*(span-min(secs,span))/span;
         if(split>=231)center(s,max(184,(X+split)/2),27,0,ink,"Yesterday");

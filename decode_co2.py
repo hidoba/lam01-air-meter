@@ -30,7 +30,10 @@ def read_d3(path):
         mask = bytes((value >> 3) & 1 for value in range(256))
         data = bytearray()
         for index in range(1, count + 1):
-            data.extend(archive.read(f"{prefix}{index}").translate(mask))
+            chunk = archive.read(f"{prefix}{index}")
+            if not chunk:
+                raise ValueError(f"Empty sample chunk in {path}")
+            data.extend(chunk.translate(mask))
         return hz, data
 
 

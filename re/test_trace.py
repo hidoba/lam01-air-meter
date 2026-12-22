@@ -35,6 +35,16 @@ with tempfile.TemporaryDirectory() as tmp:
 
     with zipfile.ZipFile(path) as archive:
         meta=archive.read('metadata')
+    for empty in (False,True):
+        with zipfile.ZipFile(path,'w') as archive:
+            archive.writestr('metadata',meta)
+            if empty:archive.writestr('logic-1-1',b'')
+        result=subprocess.run([sys.executable,Path(__file__).with_name('trace.py'),path],capture_output=True)
+        assert result.returncode and b'sample chunk' in result.stderr and not result.stdout
+        from decode_co2 import read_d3
+        try:read_d3(path)
+        except ValueError as exc:assert 'sample chunk' in str(exc)
+        else:raise AssertionError('empty capture accepted')
     for bad in (meta.replace(b'probe1=D0',b'probe1=D1').replace(b'probe2=D1',b'probe2=D0'),
                 meta.replace(b'probe3=D2',b'')):
         with zipfile.ZipFile(path,'w') as archive:

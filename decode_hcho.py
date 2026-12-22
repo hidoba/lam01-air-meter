@@ -26,9 +26,14 @@ def read_logic(path, channels=(6, 7)):
         hz = float(rate) * {"Hz": 1, "kHz": 1000, "MHz": 1000000}[unit]
         prefix = device["capturefile"] + "-"
         count = sum(name.startswith(prefix) for name in archive.namelist())
+        if not count:
+            raise ValueError(f"No sample chunks in {path}")
         samples = bytearray()
         for i in range(1, count + 1):
-            samples.extend(archive.read(f"{prefix}{i}"))
+            chunk = archive.read(f"{prefix}{i}")
+            if not chunk:
+                raise ValueError(f"Empty sample chunk in {path}")
+            samples.extend(chunk)
         return hz, samples
 
 
