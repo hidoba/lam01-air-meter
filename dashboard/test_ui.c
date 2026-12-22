@@ -325,6 +325,29 @@ static void check_cadence(void){
     for(unsigned n=start+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
     init(&s);
 }
+static void check_stalled_recovery(void){
+    for(int dated=0;dated<=1;dated++){
+        init(&s);s.clock_fixed=1;s.fullclock=dated;
+        Sample q={dated?stamp(2026,1,1,12,0,0):43200,{17,700,5},0,0,0};
+        add(&s,q);
+        s.stale=1;q.v[PM]=MISS;
+        for(int i=0;i<30;i++)add(&s,q);
+        unsigned provisional=s.count;
+        s.stale=0;q.v[PM]=8;add(&s,q);add(&s,q);
+        assert(s.count>provisional&&s.ring[1].v[PM]==17);
+        for(unsigned n=4;n<=provisional;n++)assert(s.ring[n].v[PM]==MISS);
+    }
+    for(int wrap=0;wrap<=1;wrap++){
+        init(&s);
+        Sample q={0,{1,700,5},0,0,0};
+        if(wrap)for(int i=0;i<CAP-60;i++)add(&s,q);
+        s.clock_fixed=1;s.rate=25;
+        for(int i=0;i<26;i++){q.v[PM]=i;add(&s,q);}
+        s.cursor=s.end;s.history=1;
+        q.v[PM]=26;add(&s,q);
+        assert(s.ring[s.cursor%CAP].v[PM]==25&&s.cursor==s.count-1);
+    }
+}
 static void check_jumps(void){
     for(int dated=0;dated<=1;dated++){
         for(int back=0;back<=1;back++){
@@ -502,7 +525,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    check_clipped();check_averages();check_cadence();check_jumps();
+    check_clipped();check_averages();check_cadence();check_stalled_recovery();check_jumps();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_axes();

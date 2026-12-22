@@ -99,6 +99,8 @@ void replace_latest(Screen*s,Sample q){
     if(s->clock_fixed&&!s->fullclock&&s->polls<=60){
         while(start>s->first&&s->ring[start%CAP].clock>s->minute&&s->ring[start%CAP].flags!=HELD)
             start--;
+        // Preserve the selected observation when its slot moves.
+        if(s->cursor>start&&s->cursor<=n)s->cursor--;
         for(unsigned i=start;i<n;i++){
             Sample v=s->ring[(i+1)%CAP];
             v.clock--;
@@ -127,7 +129,9 @@ void add(Screen*s,Sample q){
     if(s->clock_fixed&&s->count){
         // A missing reply has no RTC. Age the chart at the estimated rate
         // until we can replace the provisional gap with its measured length.
-        if(!s->stale&&s->missed&&s->anchor>=s->first){
+        int stalled=!s->stale&&q.clock==s->minute&&(s->fullclock?s->polls>=2:
+            s->polls>=60||(s->missed&&s->count-s->anchor>=60));
+        if(!s->stale&&!stalled&&s->missed&&s->anchor>=s->first){
             s->count=s->anchor;
             for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
         }
@@ -135,7 +139,8 @@ void add(Screen*s,Sample q){
         unsigned elapsed=q.clock-prev.clock,limit=61+s->missed*6;
         // A dated clock may repeat once. If it stays stuck, use elapsed
         // poll time until the next real timestamp.
-        if(s->stale||(s->polls>=(s->fullclock?2u:60u)&&q.clock==s->minute)){
+        if(s->stale||stalled){
+            if(stalled)s->polls=max(60,s->polls);
             if(s->stale&&!s->missed)s->anchor=s->count;
             unsigned n=s->stale?s->missed++:s->polls;
             s->polls++;
