@@ -67,6 +67,25 @@ class WebTests(unittest.TestCase):
             client.read()
         d.auth.assert_called_once()
 
+    def test_clock_recovery(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time') as clock:
+            path = Path(tmp)/"test.sqlite"
+            now = 200000
+            clock.return_value = now
+            h = web.History(path)
+            values = web.decode(reply())
+            with sqlite3.connect(path) as db:
+                h._record(db, (now, *values))
+                clock.return_value = now - web.DAY
+                self.assertEqual(h.snapshot(0)['rows'], [])
+                h = web.History(path)
+                self.assertEqual(h.snapshot(0)['rows'], [])
+                h._record(db, (now - web.DAY, *values))
+                self.assertEqual(db.execute("SELECT count(*) FROM samples").fetchone()[0], 2)
+                clock.return_value = now + 5
+                h._record(db, (now + 5, *values))
+                self.assertEqual([r[0] for r in h.snapshot(0)['rows']], [now, now + 5])
+
     def test_history(self):
         now = int(time.time())
         with tempfile.TemporaryDirectory() as tmp:

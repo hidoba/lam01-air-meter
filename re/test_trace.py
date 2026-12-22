@@ -1,4 +1,6 @@
 """Synthetic UART waveforms for testing the passive analyzer decoder."""
+if not __debug__:
+    raise RuntimeError("Firmware verification requires assertions. Disable Python -O and PYTHONOPTIMIZE.")
 from trace import records
 from protocol import POLL,clock,radio
 import datetime

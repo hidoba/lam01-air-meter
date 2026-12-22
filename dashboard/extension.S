@@ -76,6 +76,14 @@ no_tx:
     bx lr
 .ltorg
 
+/* The stock ISR saves LR. Restore its frame pointer without changing Z. */
+.thumb_func
+check_calendar:
+    push {r0,lr}
+    bl valid_time
+    cmp r0,#0
+    pop {r0,pc}
+
 .section .text.txhook,"ax"
     bl clock_tx
 
@@ -99,12 +107,8 @@ state:
 date:
     cmp r2,#5
     bne discard
-    cmp r1,#8
-    bne discard
-    /* Reject the unsynchronized module's FF-filled clock response. */
-    ldrb r1,[r0,#14]
-    cmp r1,#59
-    bhi discard
+    bl check_calendar
+    beq discard
     b time_handler
 discard:
     b rx_finish

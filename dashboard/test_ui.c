@@ -110,10 +110,22 @@ static void check_averages(void){
     assert(s.cursor==s.count-60&&s.ring[s.cursor].clock==60);
     tap(225,23);
     for(int i=1;i<=30;i++){
-        Sample q={i<30?120:180,{i,600+i,i},0,0,0};
+        Sample q={i<30?120:180,{i==25?101:i==27?MISS:i,600+i,i},0,0,0};
         add(&s,q);
     }
     assert(s.rate==30);
+    int spikes=0,gaps=0,actual=0;
+    for(unsigned i=s.count-60;i<s.count;i++){
+        Sample v=s.ring[i%CAP];
+        assert(v.clock==180-(s.count-i));
+        if(!v.held){
+            assert(v.v[CO2]==(actual?600+actual:660));
+            actual++;
+            spikes+=v.v[PM]==101;
+            gaps+=v.v[PM]==MISS;
+        }
+    }
+    assert(actual==30&&spikes==1&&gaps==1);
     unsigned start=s.count;
     for(int i=1;i<=30;i++){
         Sample q={i<30?180:240,{i,600+i,i},0,0,0};

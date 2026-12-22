@@ -3,6 +3,8 @@
 Run with re/env.sh sourced. A sampled last opcode can miss short-lived packets.
 A state or an RTC value alone cannot identify the network or prove time sync.
 """
+if not __debug__:
+    raise RuntimeError("Firmware verification requires assertions. Disable Python -O and PYTHONOPTIMIZE.")
 import argparse
 import datetime
 import os

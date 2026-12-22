@@ -1,4 +1,6 @@
 """Reproducible, offline unpack of this LAM01's two MINFS volumes and FEX."""
+if not __debug__:
+    raise RuntimeError("Firmware verification requires assertions. Disable Python -O and PYTHONOPTIMIZE.")
 import hashlib, json, lzma, os, re, struct
 from pathlib import Path
 from struct import unpack_from as u

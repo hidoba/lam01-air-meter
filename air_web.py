@@ -73,8 +73,37 @@ class History:
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
             now = int(time.time())
-            db.execute("DELETE FROM samples WHERE t < ? OR t > ?", (now - DAY, now))
-            self.rows.extend(db.execute("SELECT * FROM samples ORDER BY t"))
+            db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
+            self._reload(db, now)
+
+    def _reload(self, db, now):
+        # A PC can boot with an incorrect clock. Keep newer rows on disk
+        # and rejoin them on a successful poll once the clock catches up.
+        self.revisit = db.execute("SELECT MIN(t) FROM samples WHERE t > ?", (now,)).fetchone()[0]
+        self.rows = collections.deque(db.execute(
+            "SELECT * FROM samples WHERE t BETWEEN ? AND ? ORDER BY t", (now - DAY, now)
+        ), maxlen=DAY // INTERVAL + 1)
+
+    def _record(self, db, row):
+        now = row[0]
+        with self.lock:
+            if self.rows and now <= self.rows[-1][0]:
+                self.revisit = now
+                self.rows = collections.deque((r for r in self.rows if r[0] < now),
+                                              maxlen=self.rows.maxlen)
+            while self.rows and self.rows[0][0] < now - DAY:
+                self.rows.popleft()
+            self.rows.append(row)
+            self.connected = True
+        try:
+            with db:
+                db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
+                db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
+            if self.revisit is not None and now >= self.revisit:
+                with self.lock:
+                    self._reload(db, now)
+        except sqlite3.Error:
+            print("Could not save reading. Check local storage.", flush=True)
 
     def collect(self, meter):
         db = sqlite3.connect(self.path)
@@ -83,23 +112,8 @@ class History:
             start = time.monotonic()
             try:
                 values = meter.read()
-                now = int(time.time())
-                row = (now, *values)
-                with self.lock:
-                    if self.rows and now <= self.rows[-1][0]:
-                        self.rows = collections.deque((r for r in self.rows if r[0] < now),
-                                                      maxlen=self.rows.maxlen)
-                    while self.rows and self.rows[0][0] < now - DAY:
-                        self.rows.popleft()
-                    self.rows.append(row)
-                    self.connected = True
+                self._record(db, (int(time.time()), *values))
                 failures = 0
-                try:
-                    with db:
-                        db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
-                        db.execute("DELETE FROM samples WHERE t < ? OR t > ?", (now - DAY, now))
-                except sqlite3.Error:
-                    print("Could not save reading. Check local storage.", flush=True)
             except (OSError, exceptions.BroadlinkException, ValueError, IndexError, struct.error) as error:
                 if not failures:
                     print("Meter unavailable:", type(error).__name__, flush=True)
@@ -131,7 +145,8 @@ class History:
             for row in reversed(self.rows):
                 if row[0] <= max(since, now - DAY):
                     break
-                rows.append(row)
+                if row[0] <= now:
+                    rows.append(row)
         return dict(now=now, online=latest is not None, current=dict(zip(FIELDS, latest)) if latest else None,
                     fields=FIELDS, rows=rows[::-1])
 

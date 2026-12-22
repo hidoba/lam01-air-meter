@@ -89,10 +89,21 @@ static void add_batch(Screen*s,unsigned n){
 }
 void replace_latest(Screen*s,Sample q){
     if(!s->count)return;
-    unsigned n=s->count;
+    unsigned n=s->count,start=n;
+    // At a faster cadence we can reach estimated second 59 before the
+    // real minute ends. Reclaim a held slot instead of dropping a poll.
+    if(s->clock_fixed&&!s->fullclock&&s->polls<=60){
+        while(start>s->first&&s->ring[start%CAP].clock>s->minute&&!s->ring[start%CAP].held)
+            start--;
+        for(unsigned i=start;i<n;i++){
+            Sample v=s->ring[(i+1)%CAP];
+            v.clock--;
+            s->ring[i%CAP]=v;
+        }
+    }
     q.held=0;
     s->ring[n%CAP]=q;
-    for(unsigned i=max(1,n-n%SAMPLE_BATCH);i<=n;i++)add_batch(s,i);
+    for(unsigned i=max(1,start-start%SAMPLE_BATCH);i<=n;i++)add_batch(s,i);
 }
 static void append(Screen*s,Sample q){
     unsigned n=++s->count;
@@ -125,7 +136,7 @@ void add(Screen*s,Sample q){
             }
             s->polls++;
         }
-        // The last observation in a given second wins. A normal 2–3 s
+        // A dated duplicate replaces its earlier value. A normal 2–3 s
         // interval is not a missed poll. A failed poll already has MISS.
         if(!elapsed){replace_latest(s,q);return;}
         if(elapsed>6){

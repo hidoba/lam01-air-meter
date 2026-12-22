@@ -1,4 +1,6 @@
 """Run the generated transfer script with a fake memory port. No adapter."""
+if not __debug__:
+    raise RuntimeError("Firmware verification requires assertions. Disable Python -O and PYTHONOPTIMIZE.")
 import os
 import subprocess
 import tempfile

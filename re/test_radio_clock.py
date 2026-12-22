@@ -31,13 +31,12 @@ def check():
         cpu.call(0x529c)
         assert cpu.u.mem_read(0x40002800, 8) == before
         leap = clock(datetime.datetime(2028, 2, 29, 23, 59, 59))
-        if image.startswith('uart/'):
-            for index, value in [(0, 0), (1, 0), (2, 60), (3, 60), (4, 24),
-                                 (5, 0), (6, 0), (6, 30), (7, 0), (7, 13), (0, 0xeb)]:
-                bad = bytearray(leap[12:])
-                bad[index] = value
-                assert deliver(cpu, radio(1006, bad)) == 0, (index, value)
-            assert deliver(cpu, radio(1006, leap[12:-1])) == 0
+        for index, value in [(0, 0), (1, 0), (2, 60), (3, 60), (4, 24),
+                             (5, 0), (6, 0), (6, 30), (7, 0), (7, 13), (0, 0xeb)]:
+            bad = bytearray(leap[12:])
+            bad[index] = value
+            assert deliver(cpu, radio(1006, bad)) == 0, (index, value)
+        assert deliver(cpu, radio(1006, leap[12:-1])) == 0
         assert deliver(cpu, leap) == 3
         cpu.call(0x529c)
         assert cpu.u.mem_read(0x40002800, 8) == struct.pack('<II', 0x165959 if cet else 0x235959, 0x284229)
