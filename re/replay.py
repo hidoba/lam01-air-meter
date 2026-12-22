@@ -8,6 +8,13 @@ from extract import ROOT
 from protocol import status,clock,radio,pm_adjust,POLL
 sys.path.insert(0,str(ROOT))
 import decode_co2, decode_hcho
+CAPTURES = ('co2-stock-boot.sr','co2-stock-running.sr','hcho-stock-boot.sr',
+            'hcho-stock-recovery.sr','hcho-stock-running.sr','pms1003-stock-boot.sr')
+
+def recordings(root):
+    paths = [root/name for name in CAPTURES]
+    return paths if all(p.is_file() for p in paths) else []
+
 F=0x8000000
 R=0x20000000
 class CPU:
@@ -92,7 +99,10 @@ def test(path,extended=False):
     events=[]
     pm_history=deque(maxlen=8)
     gas_history=deque(maxlen=30)
-    for src in sorted(ROOT.glob('*.sr')):
+    sources = recordings(ROOT)
+    if not sources:
+        raise FileNotFoundError("Full private replay requires "+", ".join(CAPTURES))
+    for src in sources:
         import zipfile
         with zipfile.ZipFile(src) as z:
             meta=z.read('metadata').decode()
@@ -167,6 +177,11 @@ def test(path,extended=False):
     return sorted(events)
 if __name__=='__main__':
     import json
+    if '--optional' in sys.argv:
+        sys.argv.remove('--optional')
+        if not recordings(ROOT):
+            print("Skipping optional sensor replay. Complete private fixture set unavailable.")
+            sys.exit(0)
     events=test(ROOT/'lam01-backup/stm32f071-a.bin')
     (ROOT/'re/local/capture.json').write_text(json.dumps(events))
     if len(sys.argv)>1:test(sys.argv[1],True)

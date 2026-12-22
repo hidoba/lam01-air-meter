@@ -169,6 +169,10 @@ def main():
         assert not ops and out.endswith(word(0x7fff414c))
     assert flash==seed
     print('BT1 idle, probe, check, truncation, CRC, MAC and mode enforcement passed')
+    torn=bytearray(seed)
+    boot(torn,data,cut=(32,J))
+    torn[J+100:J+4096]=bytes(3996)
+    assert boot(torn)==(b'',[(32,J)]) and L.collect(torn)==L.collect(seed)
     boot(flash,data,cut=(2,J+4096))
     assert boot(flash)==(b'',[]) and L.collect(flash)==L.collect(seed)
     boot(flash,data,cut=(32,L.changes(src,dst)[0]))
@@ -182,6 +186,13 @@ def main():
         assert boot(corrupted,fail=True)==(b'',[])
     assert boot(flash)[1] and L.collect(flash)==L.collect(target)
     assert boot(flash)==(b'',[])
+    torn=bytearray(flash)
+    torn[J:J+4]=b'AMJ\xff'
+    assert boot(torn)==(b'',[(32,J)]) and L.collect(torn)==L.collect(target)
+    torn[J:J+4]=b'AMJ\xff'
+    torn[J+4096]^=1
+    assert boot(torn,fail=True)==(b'',[])
+    print('Interrupted first and final marker erases accepted only known intact endpoints')
     assert boot(flash,data)[1]==[]
     flash[L.SCRATCH]=seed[L.SCRATCH]
     assert flash==target

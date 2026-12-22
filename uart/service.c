@@ -89,30 +89,40 @@ static int publish(Stage*s){
 }
 static int recovery(Stage*s,int required){
     if(!read_sector(JOURNAL,CHECK))return 0;
-    if(!same(CHECK,"AMJ1",4)){
-        // The seed contains zeros. A cleared NOR marker is all ones.
-        // Anything else could be a damaged commit in mid-publication.
-        if(required||(CHECK[0]!=0&&CHECK[0]!=0xff))return 0;
-        for(unsigned i=1;i<SECTOR;i++)if(CHECK[i]!=CHECK[0])return 0;
-        return 1;
+    int committed=same(CHECK,"AMJ1",4);
+    if(!committed){
+        if(required)return 0;
+        unsigned i=1;
+        while(i<SECTOR&&CHECK[i]==CHECK[0])i++;
+        if(i==SECTOR&&(CHECK[0]==0||CHECK[0]==0xff))return 1;
     }
     if(!read_sector(JOURNAL+19*SECTOR,CHECK))return 0;
     for(int i=0;i<64;i++)((u8*)s)[i]=CHECK[i];
     for(int i=0;i<32;i++)((u8*)s->tag)[i]=CHECK[64+i];
     for(int i=0;i<18;i++)
         if(!read_sector(JOURNAL+(i+1)*SECTOR,s->data+i*SECTOR))return 0;
+    if(!committed){
+        // A torn marker is never permission to publish. Only resume
+        // normal boot if the entire active image is a known endpoint.
+        if(!signed_stage(s)||s->reserved[0]!=1)return 0;
+        for(int i=0;i<18;i++)if(!read_sector(address(i),CURRENT+i*SECTOR))return 0;
+        u32 hash[8];
+        mac(hash,KEY,CURRENT,SIZE);
+        if(!same(hash,s->source,32)&&!same(CURRENT,s->data,SIZE))return 0;
+        return clear_marker();
+    }
     return publish(s);
 }
 /* Keep the commit marker in its own erase sector. Even an interrupted
  * final erase cannot corrupt metadata needed to repeat publication. */
 static int journal(Stage*s){
-    if(!clear_marker())return 0;
     for(int i=0;i<18;i++)
         if(!store(JOURNAL+(i+1)*SECTOR,s->data+i*SECTOR))return 0;
     for(unsigned i=0;i<SECTOR;i++)CURRENT[i]=0xff;
     for(int i=0;i<64;i++)CURRENT[i]=((u8*)s)[i];
     for(int i=0;i<32;i++)CURRENT[64+i]=((u8*)s->tag)[i];
-    if(!store(JOURNAL+19*SECTOR,CURRENT))return 0;
+    // Stage both authenticated endpoints before the first marker erase.
+    if(!store(JOURNAL+19*SECTOR,CURRENT)||!clear_marker())return 0;
     for(unsigned i=4;i<256;i++)CURRENT[i]=0xff;
     return program(JOURNAL,CURRENT)&&read_sector(JOURNAL,CHECK)
         &&same(CHECK,s,4)&&recovery(s,1);

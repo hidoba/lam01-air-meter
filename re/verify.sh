@@ -17,5 +17,5 @@ gcc -O1 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-po
 # Renderer is statically allocated. ptrace-based containers can't run LeakSanitizer.
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 dashboard/build/test-ui
 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 dashboard/build/test-ui dashboard/build/artwork-public.dat
-if [[ -f hcho-stock-running.sr ]]; then python3 re/replay.py dashboard/build/TEST-stm32f071.bin; fi
+python3 re/replay.py --optional dashboard/build/TEST-stm32f071.bin
 if command -v clang-21 >/dev/null && command -v wasm-ld-21 >/dev/null; then bash dashboard/build_web.sh; fi

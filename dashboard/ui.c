@@ -36,8 +36,9 @@ int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     int hh=b[20]&31,mm=b[19]&63;
     int ext=(b[23]&128)&&(b[7]&128);
     q->clock=ext?stamp(2000+(b[23]&127),b[22]&127,b[21]&127,hh,mm,b[7]&63):0;
+    if(hh>23||mm>59||(ext&&(b[23]&127)>=20&&!q->clock))return 0;
     *dated=q->clock>=631152000u; // ignore default dates before 2020
-    if(!*dated)q->clock=(hh<24&&mm<60)?(u32)(hh*3600+mm*60):0;
+    if(!*dated)q->clock=hh*3600+mm*60;
     *radio=b[16]>>4;
     q->v[CO2]=((b[3]&31)<<8)+b[4];
     q->v[GAS]=((b[5]&63)<<8)+b[6];
@@ -156,7 +157,9 @@ void add(Screen*s,Sample q){
         // A dated duplicate replaces its earlier value. A normal 2–3 s
         // interval is not a missed poll. A failed poll already has MISS.
         if(!elapsed){replace_latest(s,q);return;}
-        if(elapsed>61){
+        // Missed polls advanced only one second each. A returning dated
+        // reply can fill the rest of the outage without shifting history.
+        if(elapsed>61&&!(s->fullclock&&prev.v[PM]==MISS&&elapsed<1800)){
             // A discontinuous clock (e.g. DST) cannot share the same
             // seconds axis. Start a new segment at the corrected time.
             s->count=s->cursor=s->history=s->dragging=0;

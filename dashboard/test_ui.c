@@ -197,6 +197,12 @@ static void check_cadence(void){
     s.stale=1;q.v[PM]=MISS;q.clock++;add(&s,q);
     s.stale=0;q.v[PM]=3;q.clock+=3;add(&s,q);
     assert(b[PM].gap&&b[PM].last==60);
+    unsigned start=s.count, stamp0=q.clock;
+    s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
+    for(int i=0;i<50;i++){q.clock++;add(&s,q);}
+    s.stale=0;q.clock=stamp0+120;q.v[PM]=12;add(&s,q);
+    assert(s.count==start+120&&s.ring[start].v[PM]==3);
+    for(unsigned n=start+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
     init(&s);
 }
 static void check_jumps(void){
@@ -357,9 +363,19 @@ int main(int argc,char**argv){
     assert(decode(&a,p,26,&radio,&dated)&&radio==2&&!dated);
     assert(a.clock==18*3600+42*60 && a.fine==MISS && a.coarse==MISS);
     assert(a.v[CO2]==872 && a.v[PM]==16 && a.v[GAS]==80);
+    init(&s);s.clock_fixed=1;
+    add(&s,a);p[20]=31;
+    assert(!decode(&a,p,26,&radio,&s.fullclock)&&!s.fullclock);
+    s.stale=1;a.v[PM]=MISS;add(&s,a);
+    s.stale=0;p[20]=0x72;
+    assert(decode(&a,p,26,&radio,&s.fullclock));add(&s,a);
+    assert(s.count==5&&s.ring[1].v[PM]==16&&s.ring[3].v[PM]==MISS);
     p[23]=0x9a;p[7]=0xa5;p[21]=21;p[22]=12;
     assert(decode(&a,p,26,&radio,&dated)&&dated);
     assert(a.clock==stamp(2026,12,21,18,42,37)&&a.fine==15&&a.coarse==24);
+    p[22]=13;
+    assert(!decode(&a,p,26,&radio,&dated)&&dated);
+    p[22]=12;
     p[21]|=128;p[22]|=128;p[7]|=64;
     assert(decode(&a,p,26,&radio,&dated)&&dated);
     assert(a.v[CO2]==MISS&&a.v[PM]==MISS&&a.v[GAS]==MISS&&a.fine==MISS&&a.coarse==MISS);
