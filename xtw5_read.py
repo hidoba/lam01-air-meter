@@ -105,6 +105,8 @@ def programmer():
 
 
 def identify(dev):
+    # A cold XTW-5F can report FF 16 16 until the 3.3 V NOR profile is set.
+    exchange(dev, 0x39, PROFILE)
     for _ in range(2):
         result = exchange(dev, 0x31)
         if len(result) != 6 or result[:4] != ID:

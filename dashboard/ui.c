@@ -108,26 +108,34 @@ static void append(Screen*s,Sample q){
 // polls for a time-weighted average. Held slots do not count as extra peaks.
 void add(Screen*s,Sample q){
     if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
-    if(s->clock_fixed&&!s->fullclock){
-        if(!s->count||!s->rate){s->rate=25;s->minute=q.clock;}
-        // Stock HH:MM packets. Ignore the first partial minute for calibration.
-        int elapsed=1;
-        if(!s->stale&&q.clock!=s->minute){
-            if((s->minute+60)%86400==q.clock&&s->aligned){
-                if(s->polls>=10&&s->polls<=60)s->rate=s->polls;
-                elapsed=60-(int)(s->ring[s->count%CAP].clock%60);
+    if(s->clock_fixed&&s->count){
+        Sample prev=s->ring[s->count%CAP];
+        unsigned elapsed=q.clock-prev.clock;
+        if(!s->fullclock){
+            // Stock HH:MM packets. Calibrate only on complete minutes.
+            if(!s->stale&&q.clock!=s->minute){
+                int next=(s->minute+60)%86400==q.clock;
+                elapsed=next&&s->aligned?60-prev.clock%60:next?1:62;
+                if(next&&s->aligned&&s->polls>=10&&s->polls<=60)s->rate=s->polls;
+                s->aligned=1;s->polls=0;s->minute=q.clock;
+            }else{
+                unsigned offset=min(59,s->polls*60/s->rate);
+                q.clock=s->minute+offset;
+                elapsed=s->polls>=60?1:q.clock-prev.clock;
             }
-            s->aligned=1;s->polls=0;s->minute=q.clock;
+            s->polls++;
         }
-        unsigned offset=s->polls*60/s->rate;
-        if(s->polls)elapsed=offset-(s->polls-1)*60/s->rate;
-        s->polls++;
-        q.clock=s->minute+min(59,offset);
-        if(s->count&&elapsed>1&&elapsed<=6){
-            Sample prev=s->ring[s->count%CAP];
-            prev.held=1;
-            while(--elapsed){prev.clock++;append(s,prev);}
+        // The last observation in a given second wins. A normal 2–3 s
+        // interval is not a missed poll. A failed poll already has MISS.
+        if(!elapsed){replace_latest(s,q);return;}
+        if(elapsed>6){
+            prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
+            if(elapsed>61)elapsed=2;
         }
+        prev.held=1;
+        while(--elapsed){prev.clock++;append(s,prev);}
+    }else if(s->clock_fixed){
+        s->rate=25;s->minute=q.clock;s->polls=1;
     }
     q.held=0;
     append(s,q);

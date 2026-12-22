@@ -355,7 +355,7 @@ def test(extended,assets):
     for i in range(3):
         m.u.mem_write(R+0x724,struct.pack('<H',15+i))
         m.u.mem_write(R+0x36,struct.pack('<H',32-i))
-        m.u.mem_write(R+0x12a,bytes([37+i]))
+        m.u.mem_write(R+0x12a,bytes([[37,39,42][i]]))
         m.u.mem_write(R+0x71a,struct.pack('<HHH',10,18,24))
         m.pulse(220+i)
         pkt=m.poll()
@@ -364,9 +364,9 @@ def test(extended,assets):
         for _ in range(20):
             arm.msg(0x13,0x13)
             if i==1 and _==9:assert arm.sent==[poll,activity]
-        assert arm.word(0x200008)==(i+1 if extended else [1,3,5][i])
+        assert arm.word(0x200008)==([1,3,6] if extended else [1,3,5])[i]
         if i==0:assert arm.sent==[poll]
-    assert arm.word(0x200008)==(3 if extended else 5)
+    assert arm.word(0x200008)==(6 if extended else 5)
     assert arm.levels==[5,6,7,8,9,10]
     arm.u.mem_write(arm.light+4,struct.pack('<I',201))
     assert arm.sent.count(activity)==1

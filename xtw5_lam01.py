@@ -129,8 +129,6 @@ def compare(actual, expected, phase):
 
 def read_checked(dev):
     check_device(dev)
-    # This programmer sometimes returned FF 16 16 until the profile was set.
-    xtw.exchange(dev, 0x39, xtw.PROFILE)
     data = xtw.read_image(dev)
     print("Read SHA-256", digest(data), flush=True)
     return data
@@ -158,13 +156,11 @@ def run(action, *, candidate=None, source=None, uart=False, confirm=None):
             if action == "check":
                 print("Verified source. No changes.")
                 return
-            xtw.exchange(dev, 0x39, xtw.PROFILE)
             xtw.identify(dev)
             xtw.exchange(dev, 0x39, xtw.PROFILE)
             print("Preflight passed. Starting whole-chip erase.", flush=True)
             erase_and_check(dev)
             print("Full blank check passed. Starting programming.", flush=True)
-            xtw.exchange(dev, 0x39, xtw.PROFILE)
             program(dev, after, target_digest)
             compare(read_checked(dev), after, "Post-write")
     with xtw.programmer() as dev:

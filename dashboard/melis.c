@@ -169,17 +169,6 @@ static void tick(Window*w){
             if(s->listening&&(s->wifi==1||s->wifi==2||s->wifi==5||s->wifi==6))s->popup=1;
         }
         s->clock=q.clock;s->clock_valid=1;
-        if(s->fullclock&&s->count){
-            Sample prev=s->ring[s->count%CAP];
-            // Fill brief missed intervals. A large clock correction starts a new segment.
-            if(prev.clock>=631152000u && q.clock!=prev.clock+1){
-                if(q.clock==prev.clock){replace_latest(s,q);goto request;}
-                unsigned missing=q.clock-prev.clock-1;
-                if(missing>60)missing=1;
-                prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
-                while(missing--){prev.clock++;add(s,prev);}
-            }
-        }
         add(s,q);
     }else{
         s->stale=1;
@@ -189,7 +178,6 @@ static void tick(Window*w){
             add(s,q);
         }
     }
-request:
     if(s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
         w->activity=1;
     poll();

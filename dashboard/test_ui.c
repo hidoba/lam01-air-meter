@@ -124,6 +124,30 @@ static void check_averages(void){
     assert(s.columns[431].last==(28*2+29*2+30)*4);
     init(&s);
 }
+static void check_cadence(void){
+    init(&s);s.clock_fixed=1;
+    Sample q={86340,{10,600,4},0,0,0};
+    add(&s,q);
+    for(unsigned m=0;m<1440;m++){
+        q.clock=m*60;
+        for(unsigned i=0;i<25+(m&1);i++)add(&s,q);
+    }
+    q.clock=0;add(&s,q);
+    assert(s.count==86402);
+    for(unsigned n=s.first;n<=s.count;n++)
+        assert(s.ring[n%CAP].clock==(n-s.first)%86400);
+
+    init(&s);s.clock_fixed=s.fullclock=1;
+    q.clock=stamp(2026,1,1,1,2,37);add(&s,q);
+    q.v[PM]=20;q.clock+=2;add(&s,q);
+    q.v[PM]=30;q.clock+=3;add(&s,q);
+    Bucket*b=s.batches[0];
+    assert(s.count==6&&!b[PM].gap&&b[PM].last==367);
+    s.stale=1;q.v[PM]=MISS;q.clock++;add(&s,q);
+    s.stale=0;q.v[PM]=3;q.clock+=3;add(&s,q);
+    assert(b[PM].gap&&b[PM].last==60);
+    init(&s);
+}
 static void check_axes(void){
     const int steps[]={15,300,600,3600,14400};
     const int span[]={60,900,3600,21600,86400};
@@ -268,7 +292,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    check_averages();
+    check_averages();check_cadence();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_axes();

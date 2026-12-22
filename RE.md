@@ -269,7 +269,7 @@ The old scene at `1FAE8` branches to compiled ARM926 code placed beginning at `1
 
 The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies about 3.11 MB on ARM, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
 
-The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. On one meter, nine status bursts spanned about 19 seconds, or roughly 2.4 seconds between samples. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
+The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. On one meter, nine status bursts spanned about 19 seconds, or roughly 2.4 seconds between samples. Extended clock packets replace duplicate seconds and hold the last observation between successful polls up to six seconds apart. A failed reply or longer interruption leaves a gap. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
 
 ### Plot scales and time labels
 
@@ -285,7 +285,7 @@ The dashboard uses the [Hanshow weather station’s day layout](https://github.c
 
 The renderer averages before grouping points into columns. With the bridge or stock MCU it starts at 25 polls per minute and uses the count between successive minute boundaries to estimate the rate. The renderer holds the last observation between polls to fill estimated one-second slots. A trailing time-weighted average starts afresh after a missing reading. Held slots do not contribute additional PM2.5 observations to the percentile or peak markers. Extended packets use one slot per second. Values are stored in the plot summaries in twentieths of a raw unit.
 
-Each horizontal slot represents one second. On stock and bridge firmware, sub-minute spacing is estimated and can drift when the polling rate changes. The first minute is partial and its seconds are unknown.
+Each horizontal slot represents one second. On stock and bridge firmware, sub-minute spacing is estimated and can drift when the polling rate changes. The first minute is partial and its seconds are unknown. When several readings map to the same estimated second, the latest wins.
 
 PM2.5 starts at zero. Two passes over the visible valid samples select the nearest-rank 99th percentile using 256 reusable counters. For 30–99 valid samples the renderer discounts a single peak. Below 30 it uses the maximum. The axis adds one sixth of the selected value rounded up, with at least one unit of headroom. For example, 15 yields 18. An upward triangle marks each column containing an off-scale sample, colored by its actual grade. The ring and numeric readout retain the original value.
 

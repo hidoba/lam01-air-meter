@@ -101,4 +101,4 @@ The offline tests execute compiled ARM926 and Cortex-M0 code with simulated peri
 
 ### Receiver compatibility
 
-Fresh BT1 builds enter factory recovery if the flash status or identity check fails before journal recovery. Earlier receivers could proceed to mount after that failure. A dashboard-only update leaves BT1 unchanged. Installing a newer receiver requires the one-time off-board procedure. Keep the original receiver, key and source image archived together.
+Fresh BT1 builds enter factory recovery if the flash status or identity check fails before journal recovery. Earlier receivers could proceed to mount after that failure. A dashboard-only update leaves BT1 unchanged. For an already installed UART receiver, upgrading BT1 or recovering stock requires an external off-board programmer with independent image verification. The supplied installer accepts a factory or ordinary dashboard source only. Its reverse operation can recognize an exact seed, but later UART transfers leave scratch data even after rollback. Never substitute a seed for an actual readback or bypass the source check. Keep the original receiver, key and source image archived together.

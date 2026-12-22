@@ -24,7 +24,8 @@ class FakeProgrammer:
         op, body = packet[1], packet[6:-2]
         self.commands.append(op)
         if op == 0x31:
-            self.pending = bytes.fromhex("023100010006" + self.chip_id + "00ff0000")
+            chip_id = self.chip_id if 0x39 in self.commands else "25ff1616"
+            self.pending = bytes.fromhex("023100010006" + chip_id + "00ff0000") if chip_id else xtw.ACK
         elif op == 0x39:
             assert body.hex() == "01000000010000800000"
             self.pending = xtw.ACK
@@ -56,18 +57,22 @@ class TestRead(unittest.TestCase):
             with self.assertRaises(ValueError):
                 xtw.request(op)
 
+    def test_cold_id(self):
+        dev = FakeProgrammer()
+        xtw.identify(dev)
+        self.assertEqual(dev.commands, [0x39, 0x31, 0x31])
+
     def test_wrong_chip(self):
         dev = FakeProgrammer("25ffffff")
         with self.assertRaises(RuntimeError):
             xtw.read_image(dev)
-        self.assertEqual(dev.commands, [0x31])
+        self.assertEqual(dev.commands, [0x39, 0x31])
 
     def test_empty_detection_ack(self):
-        dev = FakeProgrammer()
-        with patch.object(dev, "read", return_value=xtw.ACK):
-            with self.assertRaisesRegex(RuntimeError, "empty acknowledgement"):
-                xtw.read_image(dev)
-        self.assertEqual(dev.commands, [0x31])
+        dev = FakeProgrammer(chip_id=None)
+        with self.assertRaisesRegex(RuntimeError, "empty acknowledgement"):
+            xtw.read_image(dev)
+        self.assertEqual(dev.commands, [0x39, 0x31])
 
     def test_blank(self):
         with patch("builtins.print"), patch("time.sleep", lambda _: None), self.assertRaisesRegex(RuntimeError, "repetitive"):
