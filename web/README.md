@@ -8,7 +8,7 @@ The screenshot uses simulated data. The server only displays readings from the m
 
 ## Start on the computer
 
-1. Check that the meter has joined your network. See [Wi-Fi setup](../README.md#connect-the-original-radio-without-a-phone) if necessary. Find its IPv4 address in your router’s connected devices. A DHCP reservation helps keep the address stable.
+1. Check that the meter has joined your network. See [Wi-Fi setup](../README.md#connect-the-original-radio-without-a-phone) if necessary. Find its IPv4 address in your router’s connected devices. A DHCP reservation helps keep the address stable. The server saves the MAC address from the first successful poll in the history database and rejects a different meter at that IP after restart. For databases created before identity tracking, verify the IP before the first upgraded run. To replace a meter, stop the server and archive the previous `.private/air-METER_IP.sqlite` file before restarting.
 2. From the repository root, use Python 3.12 with `venv` and install the client. Replace `METER_IP` with the meter’s address. The computer can use Ethernet or Wi-Fi.
 
    ```bash

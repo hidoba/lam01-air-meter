@@ -32,3 +32,16 @@ with tempfile.TemporaryDirectory() as tmp:
     output=subprocess.check_output([sys.executable,Path(__file__).with_name('trace.py'),path],text=True)
     parsed=list(csv.DictReader(output.splitlines()))
     assert len(parsed)==len(r) and parsed[0]['battery']=='0' and parsed[0]['pm10']=='24'
+
+# A poll on D0 starts in the idle gap between two D1 polls.
+samples=bytearray([255])*23000
+for ch,offset in [(1,500),(1,10500),(0,7500)]:
+    for i,byte in enumerate(POLL):
+        for j,level in enumerate([0,*((byte>>b)&1 for b in range(8)),1]):
+            if not level:
+                start=offset+i*2000+j*100
+                for n in range(start,start+100):
+                    samples[n]&=255^(1<<ch)
+r=records(samples,960000)
+assert [v['time_s'] for v in r]==[n/960000 for n in (500,7500,10500)],r
+print('Gapped byte timestamps and interleaved channel order passed')

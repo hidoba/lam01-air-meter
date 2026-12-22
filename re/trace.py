@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from protocol import status,radio
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from decode_hcho import read_logic,bursts
+from decode_hcho import read_logic,timed_bursts
 
 def frames(data,bit):
     pos=0
@@ -45,9 +45,9 @@ def frames(data,bit):
 def records(samples,hz):
     rows=[]
     for bit,label in enumerate(['MCU to LCD','LCD to MCU','MCU to Wi-Fi','Wi-Fi to MCU']):
-        for t,b in bursts(samples,hz,bit):
+        for starts,b in timed_bursts(samples,hz,bit):
             for i,op,vals in frames(b,bit):
-                rows.append(dict(time_s=t+i*10/9600,direction=label,opcode=hex(op),**vals))
+                rows.append(dict(time_s=starts[i],direction=label,opcode=hex(op),**vals))
     return sorted(rows,key=lambda r:r['time_s'])
 
 if __name__=='__main__':

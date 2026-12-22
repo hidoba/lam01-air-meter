@@ -84,6 +84,28 @@ class WebTests(unittest.TestCase):
             client.read()
         d.auth.assert_called_once()
 
+    @patch("air_web.broadlink.hello")
+    def test_new_meter_at_same_address(self, hello):
+        address = "192.0.2.1"
+        device = hello.return_value
+        device.devtype, device.host, device.is_locked = 0x4ec2, (address, 80), False
+        device.send_packet.return_value = bytes(56)
+        device.decrypt.return_value = reply()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"test.sqlite"
+            with sqlite3.connect(path) as db:
+                device.mac = b'123456'
+                web.History(path)._poll(db, web.Meter(address))
+                h = web.History(path)
+                device.mac = b'654321'
+                with self.assertRaisesRegex(ValueError, "identity"):
+                    h._poll(db, web.Meter(address))
+                self.assertFalse(h.home_assistant()['online'])
+                self.assertEqual(len(h.rows), 1)
+                device.mac = b'123456'
+                h._poll(db, web.Meter(address))
+                self.assertTrue(h.home_assistant()['online'])
+
     def test_clock_recovery(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time') as clock:
             path = Path(tmp)/"test.sqlite"

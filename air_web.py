@@ -73,6 +73,7 @@ class History:
         self.last_poll = None
         self.revision = time.time_ns()
         with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), mac BLOB NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
             db.execute("CREATE TABLE IF NOT EXISTS superseded (t INTEGER, pm25, co2, hcho, pm1, pm10)")
             db.execute("CREATE INDEX IF NOT EXISTS superseded_time ON superseded(t)")
@@ -125,16 +126,25 @@ class History:
         except sqlite3.Error:
             print("Could not save reading. Check local storage.", flush=True)
 
+    def _poll(self, db, meter):
+        values = meter.read()
+        # Pin the first authenticated meter across restarts, including
+        # concurrent servers starting against the same SQLite file.
+        with db:
+            db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (bytes(meter.mac),))
+            if db.execute("SELECT mac FROM identity WHERE id=1").fetchone()[0] != bytes(meter.mac):
+                raise ValueError("Meter identity changed")
+        self._record(db, (int(time.time()), *values))
+
     def collect(self, meter):
         db = sqlite3.connect(self.path)
         failures = 0
         while True:
             start = time.monotonic()
             try:
-                values = meter.read()
-                self._record(db, (int(time.time()), *values))
+                self._poll(db, meter)
                 failures = 0
-            except (OSError, exceptions.BroadlinkException, ValueError, IndexError, struct.error) as error:
+            except (OSError, sqlite3.Error, exceptions.BroadlinkException, ValueError, IndexError, struct.error) as error:
                 if not failures:
                     print("Meter unavailable:", type(error).__name__, flush=True)
                 failures += 1

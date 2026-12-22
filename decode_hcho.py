@@ -32,11 +32,12 @@ def read_logic(path):
         return hz, samples
 
 
-def bursts(samples, hz, bit):
+def timed_bursts(samples, hz, bit):
     """Sample UART 9600 8N1 at bit centers. Split bursts on long idle gaps."""
     logic = samples.translate(bytes((n >> bit) & 1 for n in range(256)))
     step = hz / 9600
     pos = 0
+    starts = []
     buf = bytearray()
     while (edge := logic.find(b'\x01\x00', pos)) != -1:
         start = edge + 1
@@ -47,15 +48,20 @@ def bursts(samples, hz, bit):
             pos = start
             continue
         if buf and start - last > 25 * step:
-            yield first / hz, bytes(buf)
+            yield starts, bytes(buf)
             buf.clear()
-        if not buf:
-            first = start
+            starts = []
+        starts.append(start / hz)
         buf.append(sum(logic[start + round((1.5 + n) * step)] << n for n in range(8)))
         last = start
         pos = stop
     if buf:
-        yield first / hz, bytes(buf)
+        yield starts, bytes(buf)
+
+
+def bursts(samples, hz, bit):
+    for starts, data in timed_bursts(samples, hz, bit):
+        yield starts[0], data
 
 
 def decode(path):
