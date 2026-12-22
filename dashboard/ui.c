@@ -150,18 +150,17 @@ void add(Screen*s,Sample q){
             q.clock=prev.clock+elapsed;
             if(!s->fullclock)q.clock%=86400;
         }else if(s->fullclock){
-            // For a dated clock, minute is the last observed timestamp.
-            // One slot per second lets us recover the exact position of the
-            // resumed clock anywhere in the retained provisional tail.
-            unsigned ahead=prev.clock-q.clock;
-            if(q.clock>s->minute&&ahead<=s->count-s->first){
-                // Move any observed gap to the resumed reading. Otherwise
-                // the average would reach across lost replies after rewind.
-                while(ahead--){
-                    if(s->ring[s->count%CAP].flags==AFTER_GAP)q.flags=AFTER_GAP;
+            // On recovery, collapse the provisional tail into the last
+            // confirmed second. The newest observation wins for that second.
+            unsigned back=prev.clock-s->minute;
+            if(back&&back<=s->count-s->first){
+                while(back--){
+                    if(s->ring[s->count%CAP].flags==AFTER_GAP)prev.flags=AFTER_GAP;
                     s->count--;
                 }
-                elapsed=0;
+                prev.clock=s->minute;
+                replace_latest(s,prev);
+                elapsed=q.clock-prev.clock;
             }
             s->polls=q.clock==s->minute?2:1;
             s->minute=q.clock;

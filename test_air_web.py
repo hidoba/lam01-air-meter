@@ -113,6 +113,28 @@ class WebTests(unittest.TestCase):
                 h._poll(db, meter)
                 self.assertTrue(h.home_assistant()['online'])
 
+    def test_first_poll_under_write_contention(self):
+        for competing in (False,True):
+            with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000):
+                path=Path(tmp)/'history.sqlite'
+                h=web.History(path)
+                meter=web.Meter('192.0.2.1')
+                meter.mac=b'123456'
+                meter.read=lambda: web.decode(reply())
+                with sqlite3.connect(path,timeout=0) as db, sqlite3.connect(path) as other:
+                    other.execute("BEGIN IMMEDIATE")
+                    with self.assertRaises(sqlite3.OperationalError):
+                        h._poll(db,meter)
+                    self.assertFalse(h.rows)
+                    if competing:
+                        other.execute("INSERT INTO identity VALUES(1,?)",(b'654321',))
+                    other.commit()
+                    with patch.object(meter,'read',side_effect=TimeoutError):
+                        with self.assertRaises(ValueError if competing else TimeoutError):
+                            h._poll(db,meter)
+                    self.assertIsNone(h.unpinned)
+                    self.assertEqual(len(web.History(path).snapshot(0)['rows']),int(not competing))
+
     def test_pinned_poll_during_write_contention(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:
             path=Path(tmp)/'history.sqlite'
