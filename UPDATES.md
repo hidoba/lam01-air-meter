@@ -2,6 +2,59 @@
 
 For dashboard updates after the one-time installation, see the [experimental UART updater](uart/README.md). Its receiver and bridge require separate installation. The built-in Wi-Fi module has a factory setup and clock protocol. The ESP32-S3 service adapter described below provides a separate wireless programming path to an isolated NOR.
 
+## Factory backups
+
+Start with the [Linux setup](README.md#1-prepare-a-linux-pc) and a factory meter. If you already have both original backup pairs, keep them intact and run `python3 re/extract.py` to validate them. The steps below assume a new checkout. Run them one block at a time and stop on the first failure. Keep the files private.
+
+### Read the STM32 first
+
+Compare your board with the [connector photos](docs/hardware/README.md#service-connectors). Follow the [pin and voltage checks](LAM01-hardware.md#stm32-debug-connector-and-probe-choice) before wiring anything. With power disconnected, connect **GND → GND, TCK/CK → SCK, TMS/IO → DAT** from the NanoDAP to the STM32 header. Leave probe power, reset, TX and RX disconnected. Use the meter's normal supply and leave the display off. The adjacent DM/DP pads go to the Allwinner.
+
+Use one NanoDAP with OpenOCD 0.12 and access to its HID device. Run `lsusb -d 0d28:0204` to check for the probe. If Linux denies access, check your distribution's OpenOCD USB permissions. The [SWD configuration](uart/swd.cfg) checks the chip ID, protection status and capacity. **Stop if any check fails.** Changing read protection can erase the original firmware.
+
+```bash
+umask 077
+mkdir lam01-backup
+openocd -f uart/swd.cfg -c 'init; lam01_check; shutdown'
+```
+
+Look for `LAM01_CHECK_OK` and 128 KiB. Read the entire main flash twice, including the final settings and history pages. The two commands start separate sessions. Use a fresh directory to prevent overwriting earlier reads.
+
+```bash
+openocd -f uart/swd.cfg -c 'init; lam01_check; dump_image lam01-backup/stm32f071-a.bin 0x08000000 0x20000; shutdown'
+openocd -f uart/swd.cfg -c 'init; lam01_check; dump_image lam01-backup/stm32f071-b.bin 0x08000000 0x20000; shutdown'
+cmp lam01-backup/stm32f071-{a,b}.bin && sha256sum lam01-backup/stm32f071-{a,b}.bin
+```
+
+Both values must match the supported STM32 SHA-256 below. If they differ, **stop here with the NOR still on the board**. Keep the original data for investigation. The build checks whole images, including unit-specific settings.
+
+```text
+5a456f5d59338604e7fa0430900054d1219e81e4b69a503b6ec5b4afcf959380
+```
+
+### Read the isolated GD25Q64C
+
+1. Unplug the NanoDAP, disconnect the charger and battery, and record the pin 1 orientation in a photo. The [flash close-up](docs/hardware/usb-flash.webp) identifies the eight-pin NOR. Proceed only if you can remove and refit it reliably. The bench unit gave unstable in-circuit reads.
+2. With the XTW-5F alone on USB, run `python3 xtw5_read.py info`. Check for `XTW5F-1.1.5.R1`. Use `lsusb -v -d 1a86:1001` to find its USB `iSerial` string for the installer. Unplug USB before fitting the removed chip into a secure 3.3 V SPI adapter. Align the dot to pin 1. Leave the 1.8 V adapter out.
+3. Reconnect only the XTW-5F to USB. Run the following from the repository root. The reader needs a new output directory, so read into `.private/` first.
+
+```bash
+python3 xtw5_read.py id && python3 xtw5_read.py backup --out .private/nor-factory
+```
+
+Expect ID `C8 40 17` and two matching 8 MiB images. If contact is intermittent, disconnect USB before adjusting the adapter. Keep failed attempts separate. The expected factory NOR SHA-256 is below.
+
+```text
+51b261688f317d71ceeb80621cfab8dc68c5476a7cda6cd817098c79b3ec3631
+```
+
+```bash
+cp -n .private/nor-factory/gd25q64c-{a,b}.bin lam01-backup/
+python3 re/extract.py
+```
+
+Only continue when extraction succeeds. Copy all four verified files to separate storage. Keep the chip off-board for the [build and installation](README.md#3-build-and-check-the-dashboard-offline).
+
 ## Off-board XTW-5F installation
 
 Use [xtw5_lam01.py](xtw5_lam01.py) with Python 3, PyUSB, libusb and an XTW-5F running `XTW5F-1.1.5.R1`. The [bench log](LAM01-hardware.md#off-board-installation-and-readback) records the first UART image installation. The public utility generalizes the local script. It checks the programmer serial supplied through `LAM01_XTW_SERIAL` before reading the chip.
@@ -9,20 +62,36 @@ Use [xtw5_lam01.py](xtw5_lam01.py) with Python 3, PyUSB, libusb and an XTW-5F ru
 1. Keep two verified factory backups and a copy of the exact current image. Build the [dashboard](README.md#build) and, for the one-time boot receiver, the [UART images](uart/README.md#one-time-installation). Keep the key and build directory private.
 2. Run the disk audit. Use `--uart` for the one-time receiver and omit it for the ordinary dashboard. The source defaults to the supported factory image. For a previous ordinary dashboard installation add `--source /path/to/previous/AIR-METER-gd25q64c.bin` to each command. A chip already running a modified bootloader requires a different source validation path.
 3. Disconnect the programmer from USB before fitting the isolated GD25Q64C in the adapter. Verify pin 1 and secure the chip. This workflow uses the 3.3 V profile. Never connect the XTW-5F to a powered board.
-4. Set `LAM01_XTW_SERIAL` to the serial of your programmer, reconnect USB and run the read-only check. Resolve any mismatch before writing.
+4. Reconnect USB. Replace the placeholder in the export command with the programmer’s USB serial from `lsusb -v -d 1a86:1001`. Resolve any mismatch before writing.
+
+**Display only** (factory STM32)
 
 ```bash
-python3 xtw5_lam01.py audit --uart
-python3 xtw5_lam01.py check --uart
+export LAM01_XTW_SERIAL='YOUR_XTW_USB_SERIAL'
+python3 xtw5_lam01.py audit && python3 xtw5_lam01.py check
+```
+
+**One-time UART receiver** (requires the separate STM32 bridge for updates)
+
+```bash
+export LAM01_XTW_SERIAL='YOUR_XTW_USB_SERIAL'
+python3 xtw5_lam01.py audit --uart && python3 xtw5_lam01.py check --uart
 ```
 
 **Installing erases the entire off-board NOR.** Use the exact candidate SHA-256 from the audit in place of the placeholder. Keep the same source and build options used for the audit.
 
 ```bash
+# Choose exactly one command matching the successful check above.
+# Display only
+python3 xtw5_lam01.py install --erase-offboard-original --confirm CANDIDATE_SHA256
+```
+
+```bash
+# One-time UART receiver
 python3 xtw5_lam01.py install --uart --erase-offboard-original --confirm CANDIDATE_SHA256
 ```
 
-The installer verifies the source, checks for a fully blank chip after erase and compares two complete readbacks. If a readback differs, investigate the connection and repeat the read-only check. The tool does not retry an erase. To reverse a completed installation, use `restore` with the same files and the **source** digest. Partial writes fail the exact-image check and require independent recovery.
+Wait for **Verified twice, byte for byte** before disconnecting. The installer verifies the source, checks for a fully blank chip after erase and compares two complete readbacks. If a readback differs, investigate the connection and repeat the read-only check. The tool does not retry an erase. To reverse a completed installation, use `restore` with the same files and the **source** digest. Partial writes fail the exact-image check and require independent recovery.
 
 ## Original Wi-Fi module
 
@@ -30,13 +99,13 @@ The likely path for a built-in updater is Wi-Fi module → STM32 → Allwinner �
 
 The offline relay test confirmed that the STM32 handles the existing connection-state message and asks the radio for time. An unrelated test frame passed to the emulated UART was not forwarded to the Allwinner. The new wired bridge does not relay Wi-Fi firmware traffic. [Offline relay test](re/test_radio_relay.py)
 
-### First bench check
+### Optional radio investigation
 
 1. Confirm the label on the original Wi-Fi module and boot the meter. Use the existing pairing flow if it needs to join Wi-Fi.
 2. With the meter unpowered, verify the signal pads and check the analyzer’s allowed input voltage. Use passive inputs and a common ground. The [capture map](RE.md#next-analyzer-recording) assigns D2 to STM32 PA0 TX and D3 to STM32 PA1 RX. Include D0 and D1 on the display link if those pads are accessible.
 3. Capture startup and a normal pairing or app session at 1 MS/s. Save the raw capture locally and decode recognized frames with `python3 re/trace.py capture.sr`. Normal status and time traffic will establish the UART path and direction. Confirm the module’s documented passthrough mode separately before designing around it.
 
-The boot receiver can already stage and authenticate a dashboard update over UART in emulation. A local network service would require a confirmed path for arbitrary data through the radio and a way to coordinate the STM32 with the receiver during startup. The current Wi-Fi setup command only requests the original app flow.
+The boot receiver can already stage and authenticate a dashboard update over UART in emulation. A local network service would require a confirmed path for arbitrary data through the radio and a way to coordinate the STM32 with the receiver during startup. For network setup, the dashboard puts the radio in listening mode and the [Linux helper](README.md#connect-the-original-radio-without-a-phone) sends the Wi-Fi details. This step requires no phone app.
 
 ## ESP32-S3 service programmer
 

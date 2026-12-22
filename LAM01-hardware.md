@@ -63,12 +63,7 @@ The owner reported the NanoDAP labels. In SWD mode the JTAG clock pin carries SW
 
 **Probe identification.** Linux detected `0d28:0204`, `ARM DAPLink CMSIS-DAP`. Interface 2 is `CMSIS-DAP-v1-MuseLab` with 64-byte HID reports. Linux initially restricted the HID node to root. The udev rule matches this probe's USB identity and serial number and grants the active desktop user access to its HID node. The probe check queries only the [CMSIS-DAP capabilities and version](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Info.html). It works with all target wires disconnected. USB identification alone cannot verify the target wiring, voltage or readout protection.
 
-To enable access once, run the following from the project directory. Reconnect the probe by USB with the target disconnected, then run `python3 nanodap_info.py` as the regular desktop user.
-
-```bash
-sudo install -m 0644 70-nanodap.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules
-```
+The original bench permissions and probe serial were local to that computer. For the public checkout, follow the [OpenOCD backup procedure](UPDATES.md#read-the-stm32-first).
 
 PA13 and PA14 use **VDDIO2**. With power off, identify an accessible test point or capacitor pad continuous with pin 36. With the probe disconnected, power the monitor normally and measure that point relative to GND before using a 3.3 V probe. Leave the probe's 3.3 V and 5 V outputs disconnected. The missing Allwinner boot flash may affect startup, so check the STM32 supply independently of the display. [ST pinout](https://www.st.com/resource/en/datasheet/stm32f071cb.pdf#page=33) · [ST I/O domains](https://www.st.com/resource/en/datasheet/stm32f071cb.pdf#page=41)
 
@@ -262,4 +257,4 @@ The previous Pixel Console build reached the dashboard on the meter. On the next
 | Programming | Every byte read FF after erase. All 8,192 writes of 1,024 bytes completed. |
 | Verification | One full read matched, then another differed at `0x5EBB43`. Ten repeat reads of that sector and three consecutive full reads matched the new image byte for byte. No second erase was needed. |
 
-This test used a local build with the startup image, countdown, Wi-Fi panel and UART receiver. The STM32 remained on the original firmware. Physical boot and the complete UART update path still need testing. The [public installer](xtw5_lam01.py) adapts the bench workflow for configurable programmer serials and locally built images. Its tests use a simulated programmer.
+This test used a local build with the startup image, countdown, Wi-Fi panel and UART receiver. The STM32 remained on the original firmware. A later [hardware test](uart/README.md#bench-result) verified boot and an in-place UART update with the bridge installed. The [public installer](xtw5_lam01.py) adapts the bench workflow for configurable programmer serials and locally built images. Its tests use a simulated programmer.

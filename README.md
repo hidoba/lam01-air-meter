@@ -2,7 +2,81 @@
 
 A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
 
-[Hardware photographs](docs/hardware/README.md) · [Screenshots](#screenshots) · [Firmware map](RE.md) · [Installation](UPDATES.md)
+[HOWTO](#howto) · [Screenshots](#screenshots) · [Hardware photographs](docs/hardware/README.md) · [Firmware map](RE.md) · [Updates](uart/README.md#subsequent-dashboard-releases)
+
+## HOWTO
+
+**Already running Air Meter?** Jump to [Wi-Fi setup](#connect-the-original-radio-without-a-phone) or [updating an installed UART dashboard](uart/README.md#subsequent-dashboard-releases). For a factory meter, start below.
+
+| Goal | What you need | What changes |
+| --- | --- | --- |
+| Preview the dashboard | Linux PC | Local demo images only |
+| Install the dashboard once | NanoDAP for backup, XTW-5F and an off-board flash adapter | Display flash only. The STM32 firmware stays unchanged. |
+| Update later without desoldering | Same tools, plus STM32F071 programming software for the NanoDAP | Install the display receiver and STM32 bridge once. Later updates use three NanoDAP wires. |
+
+The built-in radio handles Wi-Fi and time. Firmware updates over Wi-Fi require a [separate ESP32-S3 programmer](UPDATES.md#esp32-s3-service-programmer) and an electrically isolated flash chip.
+
+### 1. Prepare a Linux PC
+
+Run these commands in Bash on Debian or Ubuntu. Run later commands from the repository root. In a new terminal, reactivate the environment with `source .private/setup/bin/activate`.
+
+```bash
+sudo apt install git build-essential python3-venv fonts-lato
+git clone https://github.com/hidoba/lam01-air-meter.git
+cd lam01-air-meter
+umask 077
+python3 -m venv .private/setup
+source .private/setup/bin/activate
+python3 -m pip install 'Pillow>=9.1'
+```
+
+**Optional preview.** This runs the renderer tests and creates `dashboard/build/pixel-demo.bmp` with simulated readings. You can stop here without a meter or firmware backups.
+
+```bash
+mkdir -p dashboard/build
+python3 dashboard/font.py
+python3 dashboard/artwork.py
+cc -O2 -Idashboard/build dashboard/ui.c dashboard/test_ui.c -o dashboard/build/test_ui
+dashboard/build/test_ui dashboard/build/artwork-public.dat preview
+```
+
+For a physical installation, also install the cross-compiler, emulator, USB tools and Wi-Fi helper dependencies.
+
+```bash
+sudo apt install gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
+  openocd tcl libusb-1.0-0 usbutils iw
+python3 -m pip install unicorn==2.1.4 pyusb
+```
+
+### 2. Check compatibility and back up both chips
+
+**Check the STM32 before removing the flash chip.** This project patches specific factory binaries at fixed offsets. The [backup procedure](UPDATES.md#factory-backups) checks the STM32 first so you can stop early if your meter differs. Even units with the same model number can have different settings or history. Keep two independent reads of each chip and a separate recovery copy. Factory images are private and excluded from Git.
+
+| Chip | Files required under `lam01-backup/` | Size per file |
+| --- | --- | --- |
+| STM32F071CBT6 | `stm32f071-a.bin`, `stm32f071-b.bin` | 128 KiB |
+| GD25Q64C | `gd25q64c-a.bin`, `gd25q64c-b.bin` | 8 MiB |
+
+### 3. Build and check the dashboard offline
+
+```bash
+python3 re/extract.py && bash dashboard/build_v1.sh
+```
+
+The extractor checks both backup pairs and their expected hashes. The build reopens the packaged files, runs the ARM emulator and verifies the output hashes. **Stop on any error.** For custom power screens, see [Build](#build) before proceeding.
+
+### 4. Choose one installation
+
+- **Display only.** Follow the [off-board XTW-5F instructions](UPDATES.md#off-board-xtw-5f-installation) with **`--uart` omitted** throughout. The target is `dashboard/build/AIR-METER-gd25q64c.bin`. Leave the STM32 unchanged. The factory logo still appears briefly.
+- **Future wired updates.** Follow the [one-time UART installation](uart/README.md#one-time-installation) now, before soldering the chip back. This path replaces the early logo too. Archive the generated key and `base.bin` and program the NOR with **`--uart`**. `TEST-stm32f071.bin` is a different sensor extension and cannot act as the bridge.
+
+### 5. Verify the first boot and connect Wi-Fi
+
+Once the NOR passes both readbacks, unplug the programmer. With the meter unpowered, refit the chip in its original orientation and reconnect the display and sensors. Restore normal power. If you chose wired updates, [install the bridge](uart/README.md#install-the-bridge) before testing an update. Start the meter. Check for the countdown, three charts and a battery gauge. Give the sensors time to warm up. Tap a plot to inspect a reading and **Back to live** to resume.
+
+If the header already says **Connected**, check the clock. Otherwise follow [Wi-Fi setup without a phone](#connect-the-original-radio-without-a-phone) on a trusted 2.4 GHz network. The radio remembers the network across restarts. If the time is off by several hours, see the [radio clock notes](RE.md#stock-radio-provisioning-verified-on-the-bench).
+
+## Dashboard
 
 ![Pixel Console dashboard with synthetic readings](dashboard/assets/dashboard-pixel.png)
 
@@ -56,12 +130,14 @@ On Linux, use Python 3 with Pillow and Unicorn, the Lato fonts under `/usr/share
 
 ```bash
 bash dashboard/build_v1.sh
-# With two local 800 × 480 files named .private/startup.png and .private/shutdown.png
-bash dashboard/build_v1.sh --personal
 python3 lam01_update.py plan
 ```
 
+For custom power screens, save two 800 × 480 PNGs as `.private/startup.png` and `.private/shutdown.png`. Use `bash dashboard/build_v1.sh --personal` in place of the ordinary build command. Choose the artwork before the first installation. Subsequent UART updates must keep it unchanged.
+
 The build produces `dashboard/build/AIR-METER-gd25q64c.bin` for the display and `dashboard/build/TEST-stm32f071.bin` for the optional STM32 extension. The Allwinner build also works with the factory STM32. Compare the files against `dashboard/build/AIR-METER-SHA256SUMS`. Keep your factory dumps and generated images private.
+
+For an optional check of the updater tools without hardware, see [Reproduce offline](RE.md#reproduce-offline).
 
 The [XTW-5F installer](UPDATES.md#off-board-xtw-5f-installation) supports the ordinary dashboard and the one-time UART boot receiver on an isolated GD25Q64C.
 
@@ -81,6 +157,7 @@ If the meter already shows **Connected**, it remembers its Wi-Fi. Starting setup
 2. Run these commands in the repository folder. The last command checks the current Wi-Fi adapter and asks for the password without echoing it.
 
    ```bash
+   # Skip environment creation if you completed the HOWTO.
    python3 -m venv .private/setup
    source .private/setup/bin/activate
    python3 -m pip install unicorn==2.1.4

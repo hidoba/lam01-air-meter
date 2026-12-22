@@ -297,13 +297,16 @@ The [standalone MCU source](dashboard/extension.S) is linked at fixed addresses 
 
 ### Reproduce offline
 
-Use the project root on this host. The scripts use the existing local tool bundle in `.tools/arm` for ARM GCC, binutils, Clang/LLD, Capstone and Unicorn, plus system Python, Pillow, Lato Bold, GCC and G++. The [font license](dashboard/FONT-LICENSE.txt) accompanies the generated glyphs. The browser checks use the local Playwright environment and cached Chromium. These commands do not upload firmware.
+For the renderer preview, verified backups and ARM build, start with the [HOWTO](README.md#howto). The [font license](dashboard/FONT-LICENSE.txt) accompanies the generated glyphs. Follow the [one-time UART build](uart/README.md#one-time-installation) through its offline tests to exercise the receiver, bridge and mailbox. You can stop before programming either chip.
+
+To test the host tools after both builds, use Python 3.13 or later with TLS-PSK support, a C++17 compiler and OpenSSL development headers (`libssl-dev` on Debian or Ubuntu). The first command generates an additional test image without artwork that the simulated updaters expect. Keep `TEST-gd25q64c.bin` for tests only. The ESP32 simulator uses local socket pairs. These tests require no attached programmer.
 
 ```bash
-bash re/verify.sh
-.tools/pio/bin/python dashboard/check_web.py
-.tools/pio/bin/pio run -d dashboard/clock -e s3
+python3 re/package.py
+python3 -m unittest test_xtw5_read test_xtw5_lam01 test_wifi_setup test_lam01_update test_lam01_wifi
 ```
+
+The table below also records earlier bench checks that used private captures and local browser tools.
 
 | Test | Result and boundary |
 | --- | --- |

@@ -6,13 +6,14 @@
 
 Both endpoints need new firmware for the NanoDAP route. The factory STM32 and earlier dashboard builds cannot install this upgrade over UART. The normal display-only flash tools intentionally reject BT1 changes. The commands below generate images and audit them offline. They do **not** install either endpoint.
 
-Use the [normal build prerequisites](../README.md#build) and verified backups for this exact revision. Run from the repository root.
+Start with the [HOWTO](../README.md#howto) through step 3. Run the following from the repository root after building the ordinary dashboard with your chosen artwork. For a factory meter, use the original NOR backup as the audit source. If an ordinary dashboard is already installed, substitute its exact archived display image.
+
+The default bridge keeps the radio’s time. Only if the radio reports UTC+8 and the meter needs Central European time, replace the first command with `WT1_CET=1 bash uart/build.sh`. Record that choice for future builds. [Clock behavior](../RE.md#stock-radio-provisioning-verified-on-the-bench)
 
 ```bash
-bash dashboard/build_v1.sh
 bash uart/build.sh
 (cd dashboard/build/uart && sha256sum --check SHA256SUMS)
-python3 lam01_uart.py audit --source /path/to/previous/AIR-METER-gd25q64c.bin
+python3 lam01_uart.py audit --source lam01-backup/gd25q64c-a.bin
 source re/env.sh
 python3 re/test_boot_logo.py
 python3 re/test_uart.py
@@ -29,9 +30,21 @@ Archive the following files **privately** before building another release.
 | `dashboard/build/uart/SHA256SUMS` | Expected hashes of these three files |
 | `.private/lam01-uart.key` | Generated 32-byte authentication key, mode 0600. Keep it across builds. A replacement key will not match the receiver |
 
-The audit compares archived files only. Before installing, verify an independent recovery route, save two matching live reads of each chip and check for changed settings. The receiver needs initial access via confirmed USB FEL or an isolated NOR programmer. The bridge needs separate SWD programming. Preserve live settings and verify both devices by readback. A power failure during the **initial BT1 installation** can prevent boot and require off-board recovery. The journal only covers subsequent dashboard updates.
+The audit compares files on disk. Check the changed blocks and save a separate recovery copy of the complete `dashboard/build/uart/` directory and the key. A power loss during the first bootloader installation can prevent boot. The journal only covers later dashboard updates.
 
-The [XTW-5F procedure](../UPDATES.md#off-board-xtw-5f-installation) covers the isolated NOR only. The STM32 bridge needs a separate installation. See the [off-board verification log](../LAM01-hardware.md#off-board-installation-and-readback).
+### Install the receiver
+
+Follow the [off-board XTW-5F procedure](../UPDATES.md#off-board-xtw-5f-installation) using `--uart` for the audit, check and install. After verification, unplug the programmer and refit the NOR with the meter unpowered. Reconnect the display and sensors. The new dashboard can run with the factory STM32 while you prepare the bridge.
+
+### Install the bridge
+
+The repository builds the bridge image. This one-time programming step requires a separate STM32 flash tool with CMSIS-DAP support. The included `swd.cfg` only exposes a memory access port for backup and subsequent transfers.
+
+1. With power off, connect the [three NanoDAP wires](../LAM01-hardware.md#stm32-debug-connector-and-probe-choice). Power the meter normally. Leave the probe’s power outputs disconnected.
+2. Select STM32F071CBT6 over SWD. Read all 128 KiB from `0x08000000` and compare the result with your verified factory backup. Stop if anything differs. The last two pages contain settings and history. Keep a working recovery path before writing.
+3. Load `dashboard/build/uart/UART-stm32f071.bin` as a raw binary at `0x08000000`. Select page erase for **only the changed 2 KiB pages** listed by the offline audit. The [bench result](#protocol-and-recovery) gives their offsets and programming order. Avoid mass erase, unlock and option-byte changes. If the tool cannot limit the write to those pages, stop.
+4. Save a fresh full 128 KiB readback as `.private/bridge-readback.bin`. Check it with `cmp .private/bridge-readback.bin dashboard/build/uart/UART-stm32f071.bin`. A successful comparison produces no output. Return the meter to normal operation and [check the dashboard](../README.md#5-verify-the-first-boot-and-connect-wi-fi).
+5. For a handshake test, [set the probe serial](#subsequent-dashboard-releases), put the meter in powered standby and run `python3 lam01_uart.py probe --swd`. Press the power button once when prompted. Wait for `UART completed: probe`. No new dashboard is required for this test.
 
 ## Startup artwork
 
@@ -45,7 +58,13 @@ Use the same artwork and logo encoder as the original installation. The client r
 
 For the NanoDAP route use common ground, TCK/CK to SCK and TMS/IO to DAT. Use normal meter power. Leave probe power outputs and reset disconnected. The computer uses SWD, so the NanoDAP's U_TX and U_RX remain disconnected. The DM and DP pads are unrelated to this link.
 
-Start each online command with the STM32 running in powered standby and the screen off. Press the meter power button **once**, only when prompted. The display can remain dark for about two minutes while data is transferred. Leave the power, button and probe alone until the command finishes. Look for `Receiver answered` and hexadecimal acknowledgment numbers. The receiver checks the package at `6000`. Wait for the final `UART completed` message. The receiver runs at boot and continues to the dashboard afterward. Allow the device to return to standby between commands.
+Find the NanoDAP’s USB `iSerial` with `lsusb -v -d 0d28:0204`. Replace the placeholder with the serial string, leaving out the descriptor index.
+
+```bash
+export LAM01_DAP_SERIAL='YOUR_NANODAP_USB_SERIAL'
+```
+
+Start each online command with the STM32 running in powered standby and the screen off. Press the meter power button **once**, only when prompted. The display can remain dark for about two minutes while data is transferred. Leave the power, button and probe alone until the command finishes. Look for `Receiver answered` and hexadecimal acknowledgment numbers. The receiver checks the package at `6000`. Wait for the final `UART completed` message. The receiver runs at boot and continues to the dashboard afterward. Once the dashboard is back, use one normal long press to return to standby before the next online command. Run the commands below **one at a time**.
 
 ```bash
 old=/path/to/archived/base.bin
@@ -72,7 +91,7 @@ The [board information](../RE.md#interfaces) assigns PE7 and PE8 to UART2. The r
 
 A bench installation used the STM32F071CBT6 with 2 KiB flash pages. Two fresh 128 KiB reads matched the factory backup. Only the four changed pages at offsets `0x7000`, `0x6000`, `0x1800` and `0x0800` were programmed, in that order. The complete readback matched the bridge build. This installation used `WT1_CET=1 bash uart/build.sh` for a radio sending UTC+8 time to a meter in Central Europe. The client must use the exact installed build options.
 
-The client checks the bridge code and hook sites before writing the SRAM mailbox at `0x20002000`. The STM32 keeps the normal watchdog, button and sensor tasks running. It suppresses ordinary USART3 output during the service session. The mailbox accepts a single pending frame and returns the last four-byte acknowledgment.
+The client checks the bridge code and hook sites before writing the SRAM mailbox at `0x20002000`. The STM32 keeps the normal watchdog, button and sensor tasks running. It suppresses ordinary USART3 output during the service session. The host stages the first packet in idle SRAM and verifies its contents before arming the bridge. It publishes the packet length after the receiver answers. The mailbox accepts a single pending frame and returns the last four-byte acknowledgment.
 
 The 73,824-byte package contains a 64-byte header, 18 complete sectors and a 32-byte keyed [BLAKE2s tag](https://www.rfc-editor.org/rfc/rfc7693.html). The header authenticates the expected installed sectors and the write permission. The receiver accepts 289 numbered frames, each with a 256-byte data area and CRC-16/CCITT-FALSE. It verifies the tag, source, application bounds and unchanged neighboring bytes before accepting a separate commit command. Authentication provides integrity. It provides no encryption or physical protection against access to the NOR.
 
