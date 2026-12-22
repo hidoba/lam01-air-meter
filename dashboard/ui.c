@@ -126,12 +126,21 @@ void add(Screen*s,Sample q){
         if(!s->fullclock){
             // Stock HH:MM packets. Calibrate only on complete minutes.
             if(s->stale){
-                // Lost packets cannot report minute rollover. Advance at the
-                // calibrated cadence without retiming any earlier observation.
-                elapsed=s->polls*60/s->rate-(s->polls-1)*60/s->rate;
-                q.clock=(prev.clock+elapsed)%86400;
-                if(q.clock%60<elapsed){s->minute=q.clock-q.clock%60;s->polls=0;}
-                s->aligned=2; // predicted minute, ineligible for calibration
+                // Don't infer a minute change from a single missing response.
+                // On consecutive misses catch up to the predicted time.
+                unsigned offset=s->polls*60/s->rate;
+                if(s->aligned!=2&&offset>=60)offset=59;
+                elapsed=offset-prev.clock%60;
+                q.clock=(s->minute+offset)%86400;
+                if(offset>=60){
+                    s->minute=q.clock-q.clock%60;
+                    s->polls-=s->rate;
+                }
+                s->aligned=2;
+            }else if(s->aligned==2&&(q.clock+60)%86400==s->minute){
+                // Repeated misses predicted an early rollover. Continue on
+                // the estimated timeline until the radio confirms the minute.
+                q.clock=prev.clock+1;elapsed=1;
             }else if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
                 elapsed=next&&s->aligned?60-prev.clock%60:next?1:62;
@@ -152,7 +161,7 @@ void add(Screen*s,Sample q){
             if(elapsed>61)elapsed=2;
         }
         prev.held=1;
-        while(--elapsed){prev.clock++;append(s,prev);}
+        while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}
     }else if(s->clock_fixed){
         s->rate=25;s->minute=q.clock;s->polls=1;
     }

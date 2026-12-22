@@ -107,11 +107,14 @@ function plot(p,selected){
     ctx.fillStyle=colors[level];ctx.fillRect(xx-3,yy-3,6,6);
   }
 }
+function nearestIndex(t){
+  return shown.reduce((best,row,i)=>Math.abs(row[0]-t)<Math.abs(shown[best][0]-t)?i:best,0);
+}
 function draw(){
   stop=end??now;start=stop-span;
   shown=rows.filter(r=>r[0]>=start&&r[0]<=stop);
   const selected=cursor==null?((online||end!=null)?shown.at(-1):null):
-    shown.reduce((a,r)=>!a||Math.abs(r[0]-cursor)<Math.abs(a[0]-cursor)?r:a,null);
+    shown[nearestIndex(cursor)];
   for(const p of panels)plot(p,selected);
   $('#clock').textContent=time(now,true);
   $('#status').textContent=online?'Connected':'Meter offline';
@@ -162,8 +165,7 @@ for(const p of panels){
   c.onkeydown=e=>{
     if(!shown.length||!['ArrowLeft','ArrowRight'].includes(e.key))return;
     e.preventDefault();end=stop;
-    const next=shown.findIndex(r=>r[0]>=cursor);
-    const i=cursor==null||next<0?shown.length-1:next;
+    const i=cursor==null?shown.length-1:nearestIndex(cursor);
     cursor=shown[clamp(i+(e.key==='ArrowRight'?1:-1),0,shown.length-1)][0];draw();
   };
 }

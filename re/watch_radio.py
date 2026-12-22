@@ -57,13 +57,14 @@ def watch(seconds):
               for p in Path('/sys/bus/usb/devices').glob('*/idVendor')
               if p.read_text().strip()=='0d28' and p.with_name('idProduct').read_text().strip()=='0204']
     require(serial and probes==[serial], 'Expected only the configured NanoDAP')
-    tools = ROOT/'.tools/openocd/usr'
+    from stm32_read import openocd
+    cmd,env = openocd()
     with tempfile.TemporaryDirectory() as d:
         cmds=Path(d)/'observe.tcl'
         cmds.write_text(script(5*seconds))
-        proc=subprocess.run([tools/'bin/openocd','-s',tools/'share/openocd/scripts',
+        proc=subprocess.run([*cmd,
                              '-f',ROOT/'uart/swd.cfg','-f',cmds],cwd=d,
-                            env={**os.environ,'LD_LIBRARY_PATH':str(tools/'lib/x86_64-linux-gnu')},
+                            env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=seconds*3+15)
     lines=proc.stdout.splitlines()
     rows=[line.split()[1:] for line in lines if line.startswith('RADIO ')]

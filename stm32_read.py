@@ -15,6 +15,15 @@ SERIAL = os.getenv('LAM01_DAP_SERIAL')
 SIZE = 128 * 1024
 
 
+def openocd():
+    cmd = ['openocd']
+    env = os.environ.copy()
+    if (TOOLS / 'bin/openocd').is_file():
+        cmd = [TOOLS / 'bin/openocd', '-s', TOOLS / 'share/openocd/scripts']
+        env['LD_LIBRARY_PATH'] = str(TOOLS / 'lib/x86_64-linux-gnu')
+    return cmd, env
+
+
 def read_once(folder, backup):
     probes = []
     for path in Path('/sys/bus/usb/devices').glob('*/idVendor'):
@@ -25,11 +34,7 @@ def read_once(folder, backup):
     action = 'lam01_backup' if backup else 'lam01_check'
     expected = 'LAM01_DUMP_OK' if backup else 'LAM01_CHECK_OK'
     with TemporaryDirectory(dir=folder) as temp:
-        cmd = ['openocd']
-        env = os.environ.copy()
-        if (TOOLS / 'bin/openocd').is_file():
-            cmd = [TOOLS / 'bin/openocd', '-s', TOOLS / 'share/openocd/scripts']
-            env['LD_LIBRARY_PATH'] = str(TOOLS / 'lib/x86_64-linux-gnu')
+        cmd, env = openocd()
         result = subprocess.run(
             [*cmd, '-f', ROOT / 'lam01-swd.cfg', '-c', f'init; {action}; shutdown'],
             cwd=temp, timeout=90, env=env,

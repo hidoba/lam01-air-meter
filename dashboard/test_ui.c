@@ -157,6 +157,18 @@ static void check_cadence(void){
         for(int i=0;i<(m==2?23:25);i++)add(&s,q);
     }
     for(unsigned n=1;n<=s.count;n++)assert(s.ring[n].v[PM]!=MISS);
+    // A missing 26th poll is not evidence that a new minute has begun.
+    init(&s);s.clock_fixed=1;
+    q.clock=0;add(&s,q);
+    for(int m=1;m<=2;m++){
+        for(int i=0;i<(m==1?25:27);i++){
+            s.stale=(i==25);q.clock=m*60;q.v[PM]=s.stale?MISS:12;
+            add(&s,q);
+        }
+    }
+    q.clock=180;add(&s,q);
+    assert(s.count==122&&s.ring[120].v[PM]==MISS&&s.ring[121].v[PM]==12);
+    for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;
