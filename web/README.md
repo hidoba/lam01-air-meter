@@ -29,6 +29,22 @@ The default is loopback only. To share the page, stop the first process and supp
 
 This enables read-only HTTP access without a password for the specified subnet. Anyone there can read the stored measurements. Use a trusted home network. Keep the port private and avoid port forwarding. The server binds to the two specific addresses and checks client addresses and Host headers. A firewall or guest isolation can still prevent access. Use `--port` to change the default 8765.
 
+## Home Assistant
+
+Use [home-assistant.yaml](home-assistant.yaml) with Home Assistant’s [RESTful integration](https://www.home-assistant.io/integrations/rest/). One request every 10 seconds supplies five measurements and a connectivity indicator. The endpoint reads the latest cached sample without requesting a new radio measurement or loading chart history.
+
+1. Start the dashboard with [LAN access](#allow-phones-on-a-trusted-lan). Check that Home Assistant can reach `http://DASHBOARD_IP:8765/api/ha`. Use the dashboard computer's address, not the meter's.
+2. Replace the example address in the YAML. Copy the block into Home Assistant's `configuration.yaml`. If you already have a `rest:` section, append only the list item starting with `- resource:` under it. Keep the sensors indented beneath that resource.
+3. Check Home Assistant's configuration and restart Home Assistant. Look for entities named **LAM01**. If you have multiple meters, give each group distinct names and unique IDs.
+
+Example response to `GET /api/ha`
+
+```json
+{"online":true,"time":1767225600,"pm25":14,"co2":965,"hcho":0.0,"pm1":13,"pm10":16}
+```
+
+`time` is the computer's Unix sample time in seconds. PM1, PM2.5 and PM10 use μg/m³, CO₂ uses ppm and formaldehyde uses mg/m³. An individual missing measurement is `null`. The server returns HTTP 200 with `online: false` and all other fields set to `null` before the first live sample, on a failed poll or when the latest sample is over 15 seconds old. The templates keep valid zero readings and mark missing measurements unavailable.
+
 ## Explore the readings
 
 - The computer polls every five seconds, even if the browser is closed. It keeps up to 24 hours in a local SQLite database under `.private/`, one file per meter IP. History begins when collection starts. Polling can wake active sampling on a meter in duty-cycle mode and increase battery use.

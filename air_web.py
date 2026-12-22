@@ -110,17 +110,29 @@ class History:
             delay = min(60, INTERVAL * (1 << min(failures, 4)))
             time.sleep(max(0.1, delay - (time.monotonic() - start)))
 
+    def _fresh_row(self, now):
+        """Caller holds self.lock. Never present a restored or stale row as live."""
+        latest = self.rows[-1] if self.rows else None
+        if self.connected and latest and 0 <= now - latest[0] <= 15:
+            return latest
+        return None
+
+    def home_assistant(self):
+        with self.lock:
+            latest = self._fresh_row(int(time.time()))
+        # Stable keys let templates report missing values independently of zero.
+        return {"online": latest is not None, **dict(zip(FIELDS, latest or (None,) * len(FIELDS)))}
+
     def snapshot(self, since):
         now = int(time.time())
         with self.lock:
-            latest = self.rows[-1] if self.rows else None
-            fresh = bool(self.connected and latest and 0 <= now - latest[0] <= 15)
+            latest = self._fresh_row(now)
             rows = []
             for row in reversed(self.rows):
                 if row[0] <= max(since, now - DAY):
                     break
                 rows.append(row)
-        return dict(now=now, online=fresh, current=dict(zip(FIELDS, latest)) if fresh else None,
+        return dict(now=now, online=latest is not None, current=dict(zip(FIELDS, latest)) if latest else None,
                     fields=FIELDS, rows=rows[::-1])
 
 
@@ -137,13 +149,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             self.send_error(400)
             return
-        if path.path == "/api/readings":
-            try:
-                since = int(parse_qs(path.query).get("since", ["0"])[0])
-            except ValueError:
-                self.send_error(400)
-                return
-            body = json.dumps(self.server.history.snapshot(since), separators=(",", ":")).encode()
+        if path.path in ("/api/ha", "/api/readings"):
+            if path.path == "/api/ha":
+                data = self.server.history.home_assistant()
+            else:
+                try:
+                    since = int(parse_qs(path.query).get("since", ["0"])[0])
+                except ValueError:
+                    self.send_error(400)
+                    return
+                data = self.server.history.snapshot(since)
+            body = json.dumps(data, separators=(",", ":")).encode()
             mime = "application/json"
         elif path.path in ASSETS:
             mime, file = ASSETS[path.path]

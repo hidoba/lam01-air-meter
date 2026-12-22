@@ -1,0 +1,46 @@
+# Use the dashboard computer’s address. Merge this resource into any existing rest list.
+rest:
+  - resource: "http://192.168.10.5:8765/api/ha"
+    scan_interval: 10
+    timeout: 5
+    binary_sensor:
+      - name: "LAM01 online"
+        unique_id: lam01_online
+        device_class: connectivity
+        value_template: "{{ 'ON' if value_json.online else 'OFF' }}"
+    sensor:
+      - name: "LAM01 PM1"
+        unique_id: lam01_pm1
+        device_class: pm1
+        state_class: measurement
+        unit_of_measurement: "μg/m³"
+        availability: "{{ value_json.online and value_json.pm1 is number }}"
+        value_template: "{{ value_json.pm1 }}"
+      - name: "LAM01 PM2.5"
+        unique_id: lam01_pm25
+        device_class: pm25
+        state_class: measurement
+        unit_of_measurement: "μg/m³"
+        availability: "{{ value_json.online and value_json.pm25 is number }}"
+        value_template: "{{ value_json.pm25 }}"
+      - name: "LAM01 PM10"
+        unique_id: lam01_pm10
+        device_class: pm10
+        state_class: measurement
+        unit_of_measurement: "μg/m³"
+        availability: "{{ value_json.online and value_json.pm10 is number }}"
+        value_template: "{{ value_json.pm10 }}"
+      - name: "LAM01 CO2"
+        unique_id: lam01_co2
+        device_class: carbon_dioxide
+        state_class: measurement
+        unit_of_measurement: "ppm"
+        availability: "{{ value_json.online and value_json.co2 is number }}"
+        value_template: "{{ value_json.co2 }}"
+      - name: "LAM01 Formaldehyde"
+        unique_id: lam01_hcho
+        icon: mdi:flask-outline
+        state_class: measurement
+        unit_of_measurement: "mg/m³"
+        availability: "{{ value_json.online and value_json.hcho is number }}"
+        value_template: "{{ value_json.hcho }}"

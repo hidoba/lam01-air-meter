@@ -2,7 +2,7 @@
 
 A replacement 800 × 480 dashboard for the LAM01 air monitor. It shows PM2.5, CO₂ and HCHO together, with PM1 and PM10 when the optional STM32 extension supplies them. The firmware retains the factory Melis display, touch and device drivers and uses the existing sensor messages.
 
-[HOWTO](#howto) · [Web dashboard](web/README.md) · [Screenshots](#screenshots) · [Hardware photographs](docs/hardware/README.md) · [Firmware map](RE.md) · [Updates](uart/README.md#subsequent-dashboard-releases)
+[HOWTO](#howto) · [Web dashboard](web/README.md) · [Home Assistant](web/README.md#home-assistant) · [Screenshots](#screenshots) · [Hardware photographs](docs/hardware/README.md) · [Firmware map](RE.md) · [Updates](uart/README.md#subsequent-dashboard-releases)
 
 ## HOWTO
 

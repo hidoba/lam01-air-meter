@@ -17,6 +17,24 @@ def reply():
 
 
 class WebTests(unittest.TestCase):
+    def test_home_assistant(self):
+        offline = dict(online=False, time=None, pm25=None, co2=None,
+                       hcho=None, pm1=None, pm10=None)
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time', return_value=1000):
+            history = web.History(Path(tmp)/'test.sqlite')
+            self.assertEqual(history.home_assistant(), offline)
+            history.rows.append((985, 0, 965, 0.0, None, 16))
+            self.assertEqual(history.home_assistant(), offline)
+            history.connected = True
+            expected = dict(online=True, time=985, pm25=0, co2=965,
+                            hcho=0.0, pm1=None, pm10=16)
+            self.assertEqual(history.home_assistant(), expected)
+            self.assertEqual(dict(online=True, **history.snapshot(0)['current']), expected)
+            for timestamp in (984, 1001):
+                history.rows.append((timestamp, 12, 901, .03, 10, 15))
+                self.assertEqual(history.home_assistant(), offline)
+                self.assertFalse(history.snapshot(0)['online'])
+
     def test_wire(self):
         self.assertEqual(web.packet(2, bytes(12)).hex(), '1800a5a55a5abbc002000c000000' + '00'*12)
         self.assertEqual(web.decode(reply()), (14, 965, .07, 13, 16))
