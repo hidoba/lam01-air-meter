@@ -12,6 +12,14 @@ with sync_playwright() as pw:
     p.goto((base/'preview.html').as_uri())
     def state(i):return p.evaluate(f'ui.state({i})')
     assert state(0)==86401
+    p.evaluate("""() => {
+        window.panel = x => ctx.getImageData(x,50,260,400).data;
+        window.basePlot = panel(100);
+        window.baseValues = panel(520);
+    }""")
+    p.wait_for_function('panel(520).some((v,i)=>v!==baseValues[i])',timeout=4000)
+    assert p.evaluate('panel(100).every((v,i)=>v===basePlot[i])')
+    assert state(0)==86401
     p.evaluate('tap(730,28);tap(730,105)')
     assert state(4)==1
     screen=p.locator('#screen')

@@ -124,51 +124,39 @@ void add(Screen*s,Sample q){
     if(s->clock_fixed&&s->count){
         Sample prev=s->ring[s->count%CAP];
         unsigned elapsed=q.clock-prev.clock;
-        if(!s->fullclock){
-            // Stock HH:MM packets. Calibrate only on complete minutes.
-            s->missed=s->stale?s->missed+1:0;
-            if(s->stale){
-                // A miss within a minute does not invalidate its confirmed
-                // start. Allow a few late polls before predicting a rollover.
-                unsigned offset=s->polls*60/s->rate;
-                if(s->missed<=2&&offset>=60)offset=59;
-                elapsed=offset-prev.clock%60;
-                q.clock=(s->minute+offset)%86400;
-                if(offset>=60){
-                    s->minute=q.clock-q.clock%60;
-                    s->polls-=s->rate;
-                    s->aligned=2;
+        // A missing poll lasts at least a second. Keep the last confirmed
+        // minute as the anchor and reconcile the rest when the RTC returns.
+        unsigned limit=61+s->missed*3;
+        if(s->stale){
+            s->missed++;
+            elapsed=1;
+            if(!s->fullclock){
+                // Keep the final second available for a late reply.
+                s->polls++;
+                if(prev.clock==s->minute+59&&s->missed<=60){
+                    // One gap at :59 is sufficient until the next minute
+                    // is certain. Never replace the same gap repeatedly.
+                    if(s->missed>1)return;
+                    elapsed=0;
                 }
-            }else if(s->aligned==2&&(q.clock+60)%86400==s->minute){
-                // Repeated misses predicted an early rollover. Continue on
-                // the estimated timeline until the radio confirms the minute.
-                q.clock=prev.clock+1;elapsed=1;
-            }else if(q.clock!=s->minute){
+                q.clock=(prev.clock+elapsed)%86400;
+            }
+        }else if(!s->fullclock){
+            if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
-                elapsed=next&&s->aligned?60-prev.clock%60:next?1:62;
-                if(next&&s->aligned==1&&s->polls>=10&&s->polls<=60)s->rate=s->polls;
+                elapsed=(q.clock+86400-prev.clock)%86400;
+                if(next&&!s->aligned&&!s->missed)elapsed=1;
+                if(next&&s->aligned&&s->missed<=2&&s->polls>=10&&s->polls<=60)
+                    s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
             }else{
-                // A valid reply confirms the predicted minute. Re-anchor
-                // on the next observed boundary before calibrating again.
-                if(s->aligned==2)s->aligned=3;
                 unsigned offset=min(59,s->polls*60/s->rate);
                 q.clock=s->minute+offset;
                 elapsed=s->polls>=60?1:q.clock-prev.clock;
             }
             s->polls++;
-        }else if(s->stale){
-            s->missed++;
         }
-        // A dated duplicate replaces its earlier value. A normal 2–3 s
-        // interval is not a missed poll. A failed poll already has MISS.
-        // Each missed dated poll advanced one second. Allow up to three
-        // additional seconds per miss when reconciling the returning RTC.
-        unsigned limit=61;
-        if(s->fullclock&&!s->stale){
-            limit+=s->missed*3;
-            s->missed=0;
-        }
+        if(!s->stale)s->missed=0;
         if(!elapsed){replace_latest(s,q);return;}
         if(elapsed>limit||elapsed>=CAP){
             // A discontinuous clock (e.g. DST) cannot share the same

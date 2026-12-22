@@ -187,7 +187,7 @@ async function refresh(){
     const since=rows.at(-1)?.[0]??0;
     const version=revision?'&revision='+encodeURIComponent(revision):'';
     let data=await readings(since,version);
-    const rollback=data.now<since;
+    const rollback=data.now<since||data.now<now;
     if(rollback&&data.revision===revision)data=await readings(0,'');
     if(rollback||data.revision!==revision)rows=[];
     revision=data.revision;

@@ -18,8 +18,8 @@ p{color:#9badbe;margin:10px 0;font-size:14px}label{flex:1;display:grid;align-ite
 const data=CAPTURES,bytes=Uint8Array.from(atob('WASM_BYTES'),c=>c.charCodeAt(0));
 const ui=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
 const $=q=>document.getElementById(q),canvas=$('screen'),ctx=canvas.getContext('2d'),img=ctx.createImageData(800,480),sel=$('source'),seek=$('seek');
-function paint(){
- const src=new Uint8Array(ui.memory.buffer,ui.render(),800*480*3),dst=img.data;
+function paint(ptr=ui.render()){
+ const src=new Uint8Array(ui.memory.buffer,ptr,800*480*3),dst=img.data;
  for(let y=0,d=0;y<480;y++)for(let x=0,s=(479-y)*2400;x<800;x++,s+=3){dst[d++]=src[s+2];dst[d++]=src[s+1];dst[d++]=src[s];dst[d++]=255;}
  ctx.putImageData(img,0,0);
 }
@@ -50,4 +50,5 @@ $('play').onclick=()=>{if(tick){stop();return}if(+seek.value===+seek.max)fill(0)
 for(const opt of [...sel.options])if(opt.value!=='demo'&&!data[opt.value])opt.remove();
 sel.value='demo';
 sel.onchange();
+setInterval(()=>{if(!document.hidden)paint(ui.animate())},100);
 </script></main></html>

@@ -203,6 +203,19 @@ static void check_cadence(void){
         assert(s.rate==(unsigned)rate);
         for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
     }
+    for(int slower=0;slower<=1;slower++){
+        init(&s);s.clock_fixed=1;
+        s.stale=0;q.clock=43140-60;add(&s,q);
+        q.clock=43140;
+        for(int i=0;i<(slower?30:23);i++)add(&s,q);
+        q.clock=43200;q.v[PM]=17;add(&s,q);
+        unsigned last=s.count;
+        s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
+        for(int i=1;i<(slower?23:30)*5;i++)add(&s,q);
+        s.stale=0;q.clock=43500;q.v[PM]=8;add(&s,q);
+        assert(s.count==last+300&&s.ring[last].v[PM]==17);
+        for(unsigned n=last+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
+    }
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;
