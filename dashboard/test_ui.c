@@ -326,6 +326,14 @@ static void check_cadence(void){
     init(&s);
 }
 static void check_stalled_recovery(void){
+    init(&s);s.clock_fixed=s.fullclock=1;
+    Sample datedPoll={stamp(2026,1,1,12,0,0),{17,700,5},0,0,0};
+    for(int i=0;i<100;i++){datedPoll.clock+=2;add(&s,datedPoll);}
+    unsigned before=s.count;
+    s.stale=1;datedPoll.v[PM]=MISS;add(&s,datedPoll);
+    s.stale=0;datedPoll.v[PM]=8;add(&s,datedPoll);
+    datedPoll.clock++;add(&s,datedPoll);
+    assert(s.count==before+1&&s.ring[1].v[PM]==17);
     for(int dated=0;dated<=1;dated++){
         init(&s);s.clock_fixed=1;s.fullclock=dated;
         Sample q={dated?stamp(2026,1,1,12,0,0):43200,{17,700,5},0,0,0};

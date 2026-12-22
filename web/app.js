@@ -151,12 +151,13 @@ for(const p of panels){
     c.setPointerCapture(e.pointerId);drag={x:e.clientX,stop};
   };
   c.onpointermove=e=>{
-    if(drag&&Math.abs(e.clientX-drag.x)>6){
+    if(drag&&(drag.moved||Math.abs(e.clientX-drag.x)>6)){
       drag.moved=true;move(Math.round(drag.stop-(e.clientX-drag.x)*span/p.width));
     }
   };
   c.onpointercancel=()=>{drag=null};
   c.onpointerup=e=>{
+    c.onpointermove(e);
     if(drag&&!drag.moved&&shown.length){
       end=stop;cursor=start+span*clamp((e.clientX-c.getBoundingClientRect().left-p.px)/p.width,0,1);
       cursor=shown[nearestIndex(cursor)][0];draw();
