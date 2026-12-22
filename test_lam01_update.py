@@ -57,6 +57,15 @@ class Updates(unittest.TestCase):
         self.enterContext(patch('sys.stdout', new=io.StringIO()))
         self.dev = FakeFEL(self.stock)
 
+    def test_no_fixture_fallback(self):
+        missing = self.folder / "AIR-METER-gd25q64c.bin"
+        for command in ("plan", "apply"):
+            with (patch.object(up, "V1", missing),
+                  patch("sys.argv", ["lam01_update", command]),
+                  self.assertRaises(FileNotFoundError) as caught):
+                up.main()
+            self.assertEqual(caught.exception.filename, str(missing))
+
     def test_round_trip(self):
         self.assertEqual(up.changes(self.stock, self.target), list(up.ORDER))
         up.update(self.dev, self.folder, self.stock, self.target)

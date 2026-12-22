@@ -149,6 +149,14 @@ static void check_cadence(void){
     for(unsigned n=s.first;n<=s.count;n++)
         assert(s.ring[n%CAP].clock==(n-s.first)%86400);
 
+    // A slower, uninterrupted minute cannot manufacture missing values.
+    init(&s);s.clock_fixed=1;
+    q.clock=0;add(&s,q);
+    for(int m=1;m<=3;m++){
+        q.clock=m*60;
+        for(int i=0;i<(m==2?23:25);i++)add(&s,q);
+    }
+    for(unsigned n=1;n<=s.count;n++)assert(s.ring[n].v[PM]!=MISS);
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;
@@ -189,6 +197,12 @@ static void check_axes(void){
     assert(pixel(54+431/2,51)==0xff586d);
     assert(s.ring[43201].v[PM]==24);
 
+    tap(54+431/2,51);assert(s.cursor==43201);
+    tap(225,23);
+    s.window=0;s.history=1;s.end=43231;
+    // The same spike in a close view of 61 samples.
+    draw(&s);tap(54+431/2,51);assert(s.cursor==43201);
+    tap(225,23);
     for(int w=0;w<5;w++){
         s.window=w;
         for(int t=0;t<3;t++){

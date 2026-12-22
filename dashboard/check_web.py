@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     screen.press('ArrowLeft')
     assert state(3)==1 and state(1)==86401-216*900//431
     p.evaluate('tap(260,210)')
-    assert state(2)==state(1)-900+206*900//431
+    assert state(2)==state(1)-900+(206*900+430)//431
     screen.press('End')
     assert state(3)==0 and state(1)==86401
     p.evaluate('tap(40,20)')

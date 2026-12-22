@@ -110,6 +110,20 @@ class WebTests(unittest.TestCase):
                 h._record(db, (clock.return_value, *values))
                 self.assertFalse(db.execute('SELECT 1 FROM samples WHERE t=?',(now,)).fetchone())
 
+    def test_replaced_reading(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000):
+            path = Path(tmp)/"test.sqlite"
+            h = web.History(path)
+            with sqlite3.connect(path) as db:
+                h._record(db, (1000, *web.decode(reply())))
+                old = h.snapshot(0)
+                self.assertEqual(h.snapshot(1000,old['revision'])['rows'], [])
+                h._record(db, (1000, 77, 800, .05, 0, 0))
+                fresh = h.snapshot(1000,old['revision'])
+                self.assertNotEqual(fresh['revision'], old['revision'])
+                self.assertEqual(fresh['rows'], [(1000, 77, 800, .05, 0, 0)])
+                self.assertEqual(fresh['current']['pm25'], h.home_assistant()['pm25'])
+
     def test_history(self):
         now = int(time.time())
         with tempfile.TemporaryDirectory() as tmp:

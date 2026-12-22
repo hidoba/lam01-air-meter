@@ -155,7 +155,7 @@ def main():
     parser.add_argument('--wifi', action='store_true', help='use the isolated ESP32 service adapter')
     parser.add_argument('--wifi-host', help='ESP32-S3 network address printed over USB')
     parser.add_argument('--source', default='factory', help='factory or exact previously installed 8 MiB image')
-    parser.add_argument('--target', default=str(V1 if V1.exists() else DEFAULT), help='factory or a trusted 8 MiB dashboard build')
+    parser.add_argument('--target', default=str(V1), help='factory or a trusted 8 MiB dashboard build')
     parser.add_argument('--repair', action='store_true', help='accept partially erased UI sectors for factory restore')
     parser.add_argument('--confirm', help='exact target SHA-256 required by apply')
     args = parser.parse_args()

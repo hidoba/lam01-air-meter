@@ -22,7 +22,7 @@ enum {PM,CO2,GAS};
 typedef struct { u32 clock; u16 v[3],fine,coarse,held; } Sample;
 // Plot units retain fractional concentrations down to 1/20 of a raw unit.
 #define PLOT_SCALE 20
-typedef struct { int low,high,first,last; u16 raw_peak; u8 gap; } Bucket;
+typedef struct { int low,high,first,last; u16 raw_peak; u8 gap; unsigned peak_at; } Bucket;
 typedef struct {
     unsigned count,end,first,window,history,cursor;
     int startx,starty,lastx,dragging;
@@ -38,6 +38,7 @@ typedef struct {
     u8 strip[HEADER+STRIP_W*STRIP_H*3];
     Bucket batches[SAMPLE_BATCHES][3];
     Bucket columns[432];
+    unsigned markers[432];
     int bins[256];
     u32 tiles[3][46][TILE_COLUMNS];
 } Screen;

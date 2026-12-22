@@ -70,6 +70,7 @@ class History:
         self.path = path
         self.lock = threading.Lock()
         self.connected = False
+        self.revision = time.time_ns()
         self.rows = collections.deque(maxlen=DAY // INTERVAL + 1)
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
@@ -97,6 +98,7 @@ class History:
             self.revisit = now
         with self.lock:
             if self.rows and now <= self.rows[-1][0]:
+                self.revision += 1
                 self.revisit = now
                 self.rows = collections.deque((r for r in self.rows if r[0] < now),
                                               maxlen=self.rows.maxlen)
@@ -112,6 +114,7 @@ class History:
             if self.revisit is not None and now >= self.revisit:
                 with self.lock:
                     self._reload(db, now)
+                    self.revision += 1
         except sqlite3.Error:
             print("Could not save reading. Check local storage.", flush=True)
 
@@ -147,17 +150,20 @@ class History:
         # Stable keys let templates report missing values independently of zero.
         return {"online": latest is not None, **dict(zip(FIELDS, latest or (None,) * len(FIELDS)))}
 
-    def snapshot(self, since):
+    def snapshot(self, since, revision=None):
         now = int(time.time())
         with self.lock:
             latest = self._fresh_row(now)
+            version = str(self.revision)
+            if revision is not None and revision != version:
+                since = 0
             rows = []
             for row in reversed(self.rows):
                 if row[0] <= max(since, now - DAY):
                     break
                 if row[0] <= now:
                     rows.append(row)
-        return dict(now=now, online=latest is not None, current=dict(zip(FIELDS, latest)) if latest else None,
+        return dict(now=now, revision=version, online=latest is not None, current=dict(zip(FIELDS, latest)) if latest else None,
                     fields=FIELDS, rows=rows[::-1])
 
 
@@ -179,11 +185,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 data = self.server.history.home_assistant()
             else:
                 try:
-                    since = int(parse_qs(path.query).get("since", ["0"])[0])
+                    query = parse_qs(path.query)
+                    since = int(query.get("since", ["0"])[0])
                 except ValueError:
                     self.send_error(400)
                     return
-                data = self.server.history.snapshot(since)
+                data = self.server.history.snapshot(since, query.get("revision", [None])[0])
             body = json.dumps(data, separators=(",", ":")).encode()
             mime = "application/json"
         elif path.path in ASSETS:

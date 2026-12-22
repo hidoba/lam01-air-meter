@@ -21,7 +21,7 @@ const panels = [['PM2.5','µg/m³',5,15,0],['CO₂','ppm',800,1500,400],['HCHO',
     grade:v=>v==null?3:v<=low?0:(i===1?v<high:v<=high)?1:2};
 });
 let now=Date.now()/1000|0, online=false, rows=[], span=300, end=null, cursor=null, drag=null;
-let shown=[], start, stop;
+let shown=[], start, stop, revision=null;
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
 function plot(p,selected){
   const {el,c,low,high,base,idx,fmt,grade}=p;
@@ -178,11 +178,21 @@ $('#export').onclick=()=>{
 async function refresh(){
   try{
     const since=rows.at(-1)?.[0]??0;
-    const res=await fetch('/api/readings?since='+since,{signal:AbortSignal.timeout(6000)});
+    const version=revision?'&revision='+encodeURIComponent(revision):'';
+    const res=await fetch('/api/readings?since='+since+version,{signal:AbortSignal.timeout(6000)});
     if(!res.ok)throw Error();
     const data=await res.json();
-    if(data.now<since)rows=[];
-    now=data.now;online=data.online;rows=rows.concat(data.rows).filter(r=>r[0]>now-86400);
+    if(data.now<since||data.revision!==revision){
+      rows=[];cursor=end=drag=null;
+    }
+    revision=data.revision;
+    now=data.now;online=data.online;
+    rows=rows.concat(data.rows).filter(r=>r[0]>now-86400&&r[0]<=now);
+    if(data.current){
+      const latest=data.fields.map(key=>data.current[key]);
+      while(rows.length&&rows.at(-1)[0]>=latest[0])rows.pop();
+      rows.push(latest);
+    }
   }catch{online=false}
   draw();setTimeout(refresh,5000);
 }

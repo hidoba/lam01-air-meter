@@ -73,7 +73,8 @@ static void empty(Bucket*b){
 static void observe(Bucket*b,const Screen*s,unsigned n,int row){
     int v=plot_value(s,n,row);
     if(v<0){b->gap=1;return;}
-    if(!s->ring[n%CAP].held)b->raw_peak=max(b->raw_peak,s->ring[n%CAP].v[row]);
+    int raw=s->ring[n%CAP].v[row];
+    if(!s->ring[n%CAP].held&&raw>b->raw_peak){b->raw_peak=raw;b->peak_at=n;}
     if(b->first<0)b->first=v;
     b->last=v;b->high=max(v,b->high);b->low=min(v,b->low);
 }
@@ -146,7 +147,7 @@ void add(Screen*s,Sample q){
         // A dated duplicate replaces its earlier value. A normal 2–3 s
         // interval is not a missed poll. A failed poll already has MISS.
         if(!elapsed){replace_latest(s,q);return;}
-        if(elapsed>6){
+        if(elapsed>61||(s->fullclock&&elapsed>6)){
             prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
             if(elapsed>61)elapsed=2;
         }
@@ -484,7 +485,9 @@ static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad
 static void merge(Bucket*dest,const Bucket*source){
     dest->gap|=source->gap;
     if(source->first<0)return;
-    dest->raw_peak=max(dest->raw_peak,source->raw_peak);
+    if(source->raw_peak>dest->raw_peak){
+        dest->raw_peak=source->raw_peak;dest->peak_at=source->peak_at;
+    }
     if(dest->first<0)dest->first=source->first;
     dest->last=source->last;
     dest->low=min(dest->low,source->low);
@@ -615,6 +618,7 @@ static void chart(Screen*s,int row){
     // Keep its actual grade and the unmodified reading in the history ring.
     if(row==PM)for(int col=0;col<=P;col++){
         int peak=s->columns[col].raw_peak;
+        s->markers[col]=peak>hi?s->columns[col].peak_at:0;
         if(peak>hi)for(int j=0;j<4;j++)
             rect(s,X+col-j,top-6+j,1+2*j,1,pal[grade(PM,peak)]);
     }
@@ -845,7 +849,9 @@ void gesture(Screen*s,int event,int x,int y){
         else if(x>=694)s->popup=4;
         else if(x>=153&&x<312&&s->history)seek(s,s->count,0);
     }else if(y>=TOP&&x>=X-8&&x<=X+P+8&&s->count){
-        int i=(int)s->end-span+clamp(x-X,0,P)*span/P;
+        int col=clamp(x-X,0,P);
+        int i=(int)s->end-span+(col*span+(span<P?P/2:P-1))/P;
+        if(y<chart_top(PM)&&s->markers[col])i=s->markers[col];
         s->cursor=clamp(i,s->first,s->end);s->history=1;
     }
 }
