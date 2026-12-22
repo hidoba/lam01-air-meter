@@ -201,6 +201,17 @@ static void check_cadence(void){
     s.stale=0;q.clock=120;q.v[PM]=1;add(&s,q);
     Bucket *tail=&s.batches[s.count/SAMPLE_BATCH][PM];
     assert(tail->gap&&tail->last==PLOT_SCALE&&s.ring[s.count].flags==AFTER_GAP);
+    init(&s);s.clock_fixed=1;
+    q.clock=60;q.v[PM]=100;
+    for(int i=0;i<25;i++)add(&s,q);
+    s.stale=1;q.v[PM]=MISS;add(&s,q);
+    s.stale=0;q.v[PM]=1;
+    for(int i=0;i<2;i++){
+        add(&s,q);
+        tail=&s.batches[s.count/SAMPLE_BATCH][PM];
+        assert(tail->gap&&tail->last==PLOT_SCALE);
+        assert(s.ring[s.count-i].flags==AFTER_GAP);
+    }
     // Periodic missed replies cannot accumulate drift over many minutes.
     for(int rate=23;rate<=30;rate++){
         init(&s);s.clock_fixed=1;

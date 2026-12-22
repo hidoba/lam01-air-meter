@@ -163,7 +163,9 @@ void add(Screen*s,Sample q){
         }
         int gap=!s->stale&&s->missed;
         if(!s->stale)s->missed=0;
-        if(gap&&elapsed<=1)q.flags=AFTER_GAP;
+        // A later poll can reclaim the last held slot at :59. The first
+        // real reading must retain its own break even if that slot is gone.
+        if(gap)q.flags=AFTER_GAP;
         if(!elapsed){
             if(gap){
                 Sample missing=prev;
