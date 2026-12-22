@@ -18,3 +18,15 @@ r=records(samples,1e6)
 assert [v['opcode'] for v in r]==['0x81','0x1','0x3ed','0x3ee','0x81'],r
 assert r[0]['pm10']==24 and r[-1]['hcho100']==80 and r[3]['year']==2026
 print('Synthetic 1 MS/s UART capture passed, including adjacent packets and invalid radio checksum')
+
+# Exercise the CLI and the complete CSV schema as well as the frame parser.
+import csv, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+with tempfile.TemporaryDirectory() as tmp:
+    path=Path(tmp)/'synthetic.sr'
+    with zipfile.ZipFile(path,'w') as archive:
+        archive.writestr('metadata','[device 1]\nunitsize=1\nprobe7=D6\nprobe8=D7\nsamplerate=1 MHz\ncapturefile=logic-1\n')
+        archive.writestr('logic-1-1',samples)
+    output=subprocess.check_output([sys.executable,Path(__file__).with_name('trace.py'),path],text=True)
+    parsed=list(csv.DictReader(output.splitlines()))
+    assert len(parsed)==len(r) and parsed[0]['battery']=='0' and parsed[0]['pm10']=='24'

@@ -44,7 +44,7 @@ Reset vector `0x0800652D` enters Thumb code with initial SP `0x20001068`. The st
 | `1D56`, `1DB8`, `587C` | Startup grace period gated by SRAM `+841`, with a threshold of 12 slow ticks. |
 | `1E40`, `1EA8`, `1FD4` | Modes 1 and 2 allow active sampling. On timeout, modes 3 and 4 use duty cycling. The RTC separates 06:00–21:59 and 22:00–05:59. The transition code drives PB0, PB13 and PB12 and reconfigures USART2. Exact rail assignment needs tracing. |
 
-The dashboard asks for active measurement using the same message as a factory screen touch. It sends this on the first valid reading and at roughly 30-sample intervals. The STM32 handler at `05E6` refreshes a 60-count timer outside mode 1. This can increase consumption on battery. The existing battery and watchdog routines remain in the image. Real shutdown, restart, sensor warmup and dimming still require testing.
+The dashboard asks for active measurement using the same message as a factory screen touch. It sends this on the first valid reading and at roughly 30-second intervals, deferring a missed refresh until a valid reply. The STM32 handler at `05E6` refreshes a 60-count timer outside mode 1. This can increase consumption on battery. The existing battery and watchdog routines remain in the image. Real shutdown, restart, sensor warmup and dimming still require testing.
 
 ## Interfaces
 
@@ -267,7 +267,7 @@ The [native adapter](dashboard/melis.c) keeps startup and the parent window, UAR
 
 The old scene at `1FAE8` branches to compiled ARM926 code placed beginning at `12404`. The constructor at `208B4` still loads the GUI table pointer from `2053C`. A broader emulation test caught that dependency. The packager now preserves the original trailing literal pool and checks static PC-relative loads from outside the replaced region.
 
-The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 3,140,668 bytes on ARM, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
+The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies about 3.11 MB on ARM, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
 
 The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. On one meter, nine status bursts spanned about 19 seconds, or roughly 2.4 seconds between samples. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
 
@@ -283,13 +283,13 @@ The dashboard uses the [Hanshow weather station’s day layout](https://github.c
 | 6 h | 1 hour |
 | 24 h | 4 hours |
 
-The renderer averages before grouping points into columns. With the bridge or stock MCU it starts at 25 polls per minute and uses the count between successive minute boundaries to estimate the rate. Each entry retains its rate for scrollback. A window includes the newest sample and earlier contiguous readings whose estimated ages are strictly less than the window length. Extended packets use one slot per second. Values are stored in the plot summaries in twentieths of a raw unit.
+The renderer averages before grouping points into columns. With the bridge or stock MCU it starts at 25 polls per minute and uses the count between successive minute boundaries to estimate the rate. The renderer holds the last observation between polls to fill estimated one-second slots. A trailing time-weighted average starts afresh after a missing reading. Held slots do not contribute additional PM2.5 observations to the percentile or peak markers. Extended packets use one slot per second. Values are stored in the plot summaries in twentieths of a raw unit.
 
-For the horizontal axis one sample slot still represents a nominal second. The stock and bridge packets only identify the minute. The clock aligns the labels, but the elapsed time between samples depends on the physical polling rate.
+Each horizontal slot represents one second. On stock and bridge firmware, sub-minute spacing is estimated and can drift when the polling rate changes. The first minute is partial and its seconds are unknown.
 
 PM2.5 starts at zero. Two passes over the visible valid samples select the nearest-rank 99th percentile using 256 reusable counters. For 30–99 valid samples the renderer discounts a single peak. Below 30 it uses the maximum. The axis adds one sixth of the selected value rounded up, with at least one unit of headroom. For example, 15 yields 18. An upward triangle marks each column containing an off-scale sample, colored by its actual grade. The ring and numeric readout retain the original value.
 
-The right-side effects follow the smoothed reading. PM2.5 uses a stable sequence of particle seeds, with about 60, 256 and 872 candidate flecks at 5, 15 and 50 µg/m³. Edges and foreground text obscure some. CO₂ uses two intersecting waves with a decreasing wavelength, sampled at the existing 3 × 3 tile resolution. The gain falls behind the digits for contrast.
+The right-side effects track the selected raw reading with their own animation easing. PM2.5 uses a stable sequence of particle seeds, with about 60, 256 and 872 candidate flecks at 5, 15 and 50 µg/m³. Edges and foreground text obscure some. CO₂ uses two intersecting waves with a decreasing wavelength, sampled at the existing 3 × 3 tile resolution. The gain falls behind the digits for contrast.
 
 ## Image integrity and verification
 

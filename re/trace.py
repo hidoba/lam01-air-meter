@@ -55,7 +55,7 @@ if __name__=='__main__':
     parser.add_argument('capture',type=Path)
     args=parser.parse_args()
     hz,samples=read_logic(args.capture)
-    fields='time_s direction opcode pm1 pm25 pm10 co2 hcho100 radio year month day hour minute second detail'.split()
+    fields='time_s direction opcode pm1 pm25 pm10 co2 hcho100 radio battery year month day hour minute second detail'.split()
     out=csv.DictWriter(sys.stdout,fields)
     out.writeheader()
     for rec in records(samples,hz):

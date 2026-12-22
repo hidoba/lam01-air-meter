@@ -99,14 +99,29 @@ static void check_averages(void){
         s.window=i;draw(&s);assert(s.columns[431].last==1560);
     }
     init(&s);s.clock_fixed=1;
-    for(int i=0;i<=40;i++){
-        Sample q={i<10?86340:i<40?0:60,{i,600+i,i},0,0,0};
+    for(int i=0;i<=60;i++){
+        Sample q={i<10?86340:i<35?0:i<60?60:120,{i,600+i,i},0,0,0};
         add(&s,q);
     }
-    assert(s.ring[40].rate==25&&s.ring[41].rate==30);
-    b=s.batches[1];
-    assert(b[PM].first==700&&b[PM].last==710);
-    assert(b[CO2].last==12760&&b[GAS].last==780);
+    assert(s.rate==25&&s.ring[s.count].clock==120);
+    assert(s.ring[s.count-60].v[PM]==35&&!s.ring[s.count-60].held);
+    assert(s.ring[s.count-59].v[PM]==35&&s.ring[s.count-59].held);
+    s.window=0;draw(&s);tap(54,140);
+    assert(s.cursor==s.count-60&&s.ring[s.cursor].clock==60);
+    tap(225,23);
+    for(int i=1;i<=30;i++){
+        Sample q={i<30?120:180,{i,600+i,i},0,0,0};
+        add(&s,q);
+    }
+    assert(s.rate==30);
+    unsigned start=s.count;
+    for(int i=1;i<=30;i++){
+        Sample q={i<30?180:240,{i,600+i,i},0,0,0};
+        add(&s,q);
+    }
+    assert(s.count==start+60);
+    draw(&s);
+    assert(s.columns[431].last==(28*2+29*2+30)*4);
     init(&s);
 }
 static void check_axes(void){

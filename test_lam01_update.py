@@ -96,7 +96,11 @@ class Updates(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             fel.select_usb(self.folder)
         self.dev.version = 'AWUSBFEX soc=00001680(H3) '
-        with patch.object(fel, 'select_usb', return_value='2:1'), self.assertRaisesRegex(RuntimeError, 'ROM'):
+        with (patch.object(fel, 'TOOL', Path(__file__)),
+              patch.object(fel, 'TOOL_SHA', up.sha(Path(__file__).read_bytes())),
+              patch.object(fel, 'BACKUPS', self.folder),
+              patch.object(fel, 'select_usb', return_value='2:1'),
+              self.assertRaisesRegex(RuntimeError, 'ROM')):
             with self.dev:
                 self.fail('accepted different chip')
 

@@ -12,7 +12,7 @@ UART=0x01c25800
 J=L.SCRATCH.start
 def word(n):
     return struct.pack('<I',n)
-def boot(flash,stream=b'',cut=None,fail=False):
+def boot(flash,stream=b'',cut=None,fail=False,spi_error=None):
     cpu=uni.Uc(uni.UC_ARCH_ARM,uni.UC_MODE_ARM)
     cpu.ctl_set_cpu_model(uni.arm_const.UC_CPU_ARM_926)
     for addr,n in [(BASE,0x20000),(0x80af0000,0x10000),(0x81000000,0x210000),(0x01c20000,0x10000)]:
@@ -45,6 +45,7 @@ def boot(flash,stream=b'',cut=None,fail=False):
         n,p,count,dest=[c.reg_read(k) for k in (UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3)]
         data=c.mem_read(p,n)
         cmd=data[0]
+        if cmd==spi_error:return ret(1)
         if cmd in (5,0x9f):
             c.mem_write(dest,b'\0' if cmd==5 else bytes.fromhex('c84017'))
         elif cmd==6:
@@ -172,6 +173,9 @@ def main():
     assert boot(flash)==(b'',[]) and L.collect(flash)==L.collect(seed)
     boot(flash,data,cut=(32,L.changes(src,dst)[0]))
     assert flash[J:J+4]==b'AMJ1'
+    before=bytes(flash)
+    for cmd in (5,0x9f):
+        assert boot(flash,fail=True,spi_error=cmd)==(b'',[]) and flash==before
     corrupted=bytearray(flash)
     corrupted[J+4096]^=1
     assert boot(corrupted,fail=True)==(b'',[])

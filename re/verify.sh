@@ -8,6 +8,8 @@ python3 re/disasm.py
 python3 re/index.py
 python3 re/test_trace.py
 bash dashboard/build_v1.sh
+python3 re/package.py
+(cd dashboard/build && sha256sum --check TEST-SHA256SUMS)
 g++ -std=c++17 -Wall -Wextra -Werror dashboard/clock/test.cpp -o dashboard/build/test-clock
 dashboard/build/test-clock >/dev/null
 gcc -O1 -Wall -Wextra -Werror -g -fsanitize=address,undefined -fno-omit-frame-pointer \

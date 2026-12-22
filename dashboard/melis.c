@@ -190,7 +190,7 @@ static void tick(Window*w){
         }
     }
 request:
-    if(!s->stale && s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
+    if(s->count!=oldcount && (oldcount==0||s->count/30!=oldcount/30))
         w->activity=1;
     poll();
 
@@ -254,7 +254,7 @@ __attribute__((used)) int scene(Msg*m){
             // Send control traffic halfway between status polls.
             if(w->poll_ticks==STATUS_TICKS/2){
                 if(s->pair){command(5,1,0);s->pair=0;s->listening=0;}
-                else if(w->activity){command(2,1,15);w->activity=0;}
+                else if(w->activity&&!s->stale){command(2,1,15);w->activity=0;}
             }
             int sampled=w->poll_ticks>=STATUS_TICKS;
             if(sampled){w->poll_ticks-=STATUS_TICKS;tick(w);}

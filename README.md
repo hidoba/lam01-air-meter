@@ -47,7 +47,7 @@ For a physical installation, also install the cross-compiler, emulator, USB tool
 ```bash
 sudo apt install gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
   openocd tcl libusb-1.0-0 usbutils iw
-python3 -m pip install unicorn==2.1.4 pyusb
+python3 -m pip install unicorn==2.1.4 pyusb capstone
 ```
 
 ### 2. Check compatibility and back up both chips

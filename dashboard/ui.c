@@ -32,7 +32,7 @@ u32 stamp(int y,int m,int d,int h,int minute,int sec){
 }
 int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     if(n!=26||b[0]!=0x55||b[1]!=0xaa||b[2]!=0x81||b[24]!=0x44||b[25]!=0xbb)return 0;
-    q->rate=60;
+    q->held=0;
     int hh=b[20]&31,mm=b[19]&63;
     int ext=(b[23]&128)&&(b[7]&128);
     q->clock=ext?stamp(2000+(b[23]&127),b[22]&127,b[21]&127,hh,mm,b[7]&63):0;
@@ -52,14 +52,13 @@ int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     }
     return 1;
 }
-// Each slot remembers the estimated samples/minute. Never look beyond the selected
+// One slot per second. Never look beyond the selected
 // instant, across a missing reading, or into overwritten history.
 enum { LONGEST=20 };
 static int plot_value(const Screen*s,unsigned n,int row){
     static const int periods[]={LONGEST,10,5};
     int j=n%CAP,sum=0,k=0;
-    int window=(periods[row]*s->ring[j].rate+59)/60;
-    int limit=min(window,n-s->first+1);
+    int limit=min(periods[row],n-s->first+1);
     for(;k<limit;k++){
         int v=s->ring[j].v[row];
         if(v==MISS)break;
@@ -74,7 +73,7 @@ static void empty(Bucket*b){
 static void observe(Bucket*b,const Screen*s,unsigned n,int row){
     int v=plot_value(s,n,row);
     if(v<0){b->gap=1;return;}
-    b->raw_peak=max(b->raw_peak,s->ring[n%CAP].v[row]);
+    if(!s->ring[n%CAP].held)b->raw_peak=max(b->raw_peak,s->ring[n%CAP].v[row]);
     if(b->first<0)b->first=v;
     b->last=v;b->high=max(v,b->high);b->low=min(v,b->low);
 }
@@ -91,26 +90,12 @@ static void add_batch(Screen*s,unsigned n){
 void replace_latest(Screen*s,Sample q){
     if(!s->count)return;
     unsigned n=s->count;
-    q.rate=s->ring[n%CAP].rate;
+    q.held=0;
     s->ring[n%CAP]=q;
     for(unsigned i=max(1,n-n%SAMPLE_BATCH);i<=n;i++)add_batch(s,i);
 }
-void add(Screen *s,Sample q){
-    if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
+static void append(Screen*s,Sample q){
     unsigned n=++s->count;
-    // The bridge only reports HH:MM. Start at the measured 25 polls/minute,
-    // then use complete, consecutive clock minutes. Exclude the boot fragment.
-    q.rate=60;
-    if(s->clock_fixed&&!s->fullclock){
-        if(!s->stale&&(n==1||s->minute!=q.clock)){
-            unsigned elapsed=n-s->minute_start;
-            if(s->minute_start&&(s->minute+60)%86400==q.clock&&elapsed>=10&&elapsed<=60)
-                s->rate=elapsed;
-            s->minute_start=n==1?0:n;
-            s->minute=q.clock;
-        }
-        q.rate=s->rate?s->rate:25;
-    }
     s->ring[n%CAP]=q;
     s->first=n>CAP?n-CAP+1:1;
     add_batch(s,n);
@@ -118,6 +103,34 @@ void add(Screen *s,Sample q){
     else if(s->end<s->first+spans[s->window] && n>CAP)
         s->end=s->first+spans[s->window];
     if(s->cursor<s->first)s->cursor=0;
+}
+// All gestures and scales use seconds. Hold the last observed value between
+// polls for a time-weighted average. Held slots do not count as extra peaks.
+void add(Screen*s,Sample q){
+    if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
+    if(s->clock_fixed&&!s->fullclock){
+        if(!s->count||!s->rate){s->rate=25;s->minute=q.clock;}
+        // Stock HH:MM packets. Ignore the first partial minute for calibration.
+        int elapsed=1;
+        if(!s->stale&&q.clock!=s->minute){
+            if((s->minute+60)%86400==q.clock&&s->aligned){
+                if(s->polls>=10&&s->polls<=60)s->rate=s->polls;
+                elapsed=60-(int)(s->ring[s->count%CAP].clock%60);
+            }
+            s->aligned=1;s->polls=0;s->minute=q.clock;
+        }
+        unsigned offset=s->polls*60/s->rate;
+        if(s->polls)elapsed=offset-(s->polls-1)*60/s->rate;
+        s->polls++;
+        q.clock=s->minute+min(59,offset);
+        if(s->count&&elapsed>1&&elapsed<=6){
+            Sample prev=s->ring[s->count%CAP];
+            prev.held=1;
+            while(--elapsed){prev.clock++;append(s,prev);}
+        }
+    }
+    q.held=0;
+    append(s,q);
 }
 static inline u8* pos(Screen*s,int x,int y){
     if(s->clipped)return s->strip+HEADER+3*((STRIP_Y+STRIP_H-1-y)*STRIP_W+x-STRIP_X);
@@ -459,7 +472,7 @@ static int pm_limit(Screen*s,int first,int end){
         for(int i=0;i<256;i++)s->bins[i]=0;
         int n=0,j=first%CAP;
         for(int i=first;i<=end;i++){
-            int v=s->ring[j].v[PM];
+            int v=s->ring[j].held?MISS:s->ring[j].v[PM];
             if(++j==CAP)j=0;
             if(v==MISS||(!shift&&(v>>8)!=prefix))continue;
             s->bins[(v>>shift)&255]++;

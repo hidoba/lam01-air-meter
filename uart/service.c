@@ -162,7 +162,7 @@ static int receive(Stage*s){
 }
 static int service(void){
     u8 cmd=0x9f,id[3];
-    if(!ready()||!spi(1,&cmd,3,id)||!same(id,"\xc8\x40\x17",3))return 1;
+    if(!ready()||!spi(1,&cmd,3,id)||!same(id,"\xc8\x40\x17",3))return 0;
     if(!recovery(STAGE,0))return 0;
     /* Match the factory UART clock setup at b0f0, on port 2. */
     u32 gate=REG(0x1c20068),reset=REG(0x1c202d0);

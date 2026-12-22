@@ -361,13 +361,12 @@ def test(extended,assets):
         pkt=m.poll()
         arm.rx(pkt)
         assert arm.word(0x10201c)==15+i and arm.word(0x10200c)==32-i
-        for _ in range(21):
-            if arm.word(0x200008)>=i+1:break
+        for _ in range(20):
             arm.msg(0x13,0x13)
             if i==1 and _==9:assert arm.sent==[poll,activity]
-        assert arm.word(0x200008)==i+1
+        assert arm.word(0x200008)==(i+1 if extended else [1,3,5][i])
         if i==0:assert arm.sent==[poll]
-    assert arm.word(0x200008)==3
+    assert arm.word(0x200008)==(3 if extended else 5)
     assert arm.levels==[5,6,7,8,9,10]
     arm.u.mem_write(arm.light+4,struct.pack('<I',201))
     assert arm.sent.count(activity)==1
@@ -474,6 +473,15 @@ def test(extended,assets):
     # A missing physical power cut must not latch the splash forever.
     for _ in range(140):arm.msg(0x13,0x13)
     assert arm.sent[-1]==poll and pixel(550,21)==0x75d7a3
+    # Missing status at the 30-second boundary must not lose the refresh.
+    if not extended:
+        arm.u.mem_write(0x200008,struct.pack('<I',29))
+        arm.sent.clear()
+        for _ in range(20):arm.msg(0x13,0x13)
+        assert arm.word(0x200008)>=30 and activity not in arm.sent
+        arm.rx(pkt)
+        for _ in range(30):arm.msg(0x13,0x13)
+        assert arm.sent.count(activity)==1
     arm.msg(1)
     assert arm.ctx==0
     print('ARM926 lifecycle and dashboard passed. Extended:',extended,'render calls:',arm.screens)
