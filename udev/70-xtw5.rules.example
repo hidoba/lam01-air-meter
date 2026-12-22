@@ -1,0 +1,2 @@
+# Allow the active desktop user to open this XTW-5F on any USB port.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="1001", ATTR{product}=="USB XTW-5F", ATTR{serial}=="YOUR_USB_SERIAL", TAG+="uaccess"

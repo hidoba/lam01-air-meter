@@ -269,7 +269,7 @@ The old scene at `1FAE8` branches to compiled ARM926 code placed beginning at `1
 
 The UART worker's call at `C8AC` publishes a complete status using a sequence counter before calling the old parser. Storage at `38AC8` reuses a retired layout table. The GUI snapshots the buffer without allocating in the receive thread. It draws a bottom-up 24-bit BMP through Orange table entry `+240`. The screen structure occupies 3,140,668 bytes on ARM, plus a small native window wrapper. Contiguous heap availability and actual drawing time are hardware checks.
 
-The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. The one-second assumption still needs measurement. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
+The callback handles create, destroy, paint, touch and timer messages. Timer 19 at `EB50` runs every five ticks. Twenty callbacks make one 100-tick status interval. On one meter, nine status bursts spanned about 19 seconds, or roughly 2.4 seconds between samples. Extended clock packets replace duplicate seconds and leave gaps for short skips. Large clock adjustments add a break to the plot rather than manufacturing a long measurement series. The stock MCU supplies only minute-resolution timestamps. The browser uses elapsed time.
 
 ### Plot scales and time labels
 
@@ -283,7 +283,9 @@ The dashboard uses the [Hanshow weather station’s day layout](https://github.c
 | 6 h | 1 hour |
 | 24 h | 4 hours |
 
-One sample slot still represents a nominal second. The stock and bridge packets only identify the minute. The clock aligns the labels, but the elapsed time between samples depends on the physical polling rate.
+The renderer averages before grouping points into columns. With the bridge or stock MCU it starts at 25 polls per minute and uses the count between successive minute boundaries to estimate the rate. Each entry retains its rate for scrollback. A window includes the newest sample and earlier contiguous readings whose estimated ages are strictly less than the window length. Extended packets use one slot per second. Values are stored in the plot summaries in twentieths of a raw unit.
+
+For the horizontal axis one sample slot still represents a nominal second. The stock and bridge packets only identify the minute. The clock aligns the labels, but the elapsed time between samples depends on the physical polling rate.
 
 PM2.5 starts at zero. Two passes over the visible valid samples select the nearest-rank 99th percentile using 256 reusable counters. For 30–99 valid samples the renderer discounts a single peak. Below 30 it uses the maximum. The axis adds one sixth of the selected value rounded up, with at least one unit of headroom. For example, 15 yields 18. An upward triangle marks each column containing an off-scale sample, colored by its actual grade. The ring and numeric readout retain the original value.
 
@@ -313,7 +315,7 @@ The table below also records earlier bench checks that used private captures and
 | [Acquisition and RTC emulation](re/replay.py) | Both original and standalone MCU code passed the PM correction sweep, 313 PM frames, 172 gas frames, PWM limits and averaging, activity request, original pairing flow, radio status and time request, and simulated RTC register round trip. |
 | [ARM9 emulation](re/check_arm.py) | Original parent and layer geometry, application constructor, compiled callback, original request formatting and status parser, touch, missing data, clock gaps, pairing confirmation and teardown passed with both MCU versions. OS, UART transport and GUI services are simulated. The framebuffer is captured before hardware drawing. |
 | [Renderer tests](dashboard/test_ui.c) | Address and undefined-behavior checks covered masks, invalid dates, warmup flags, 24-hour wrap, gaps, cursor, drag, ranges and limits. |
-| Browser test | Replay, seeking, range changes, history, return to live, Wi-Fi panel and capture switching passed in Chromium. |
+| Browser test | The offline Chromium test covers replay, range changes, history, return to live and the Wi-Fi panel. |
 | [Clock encoder](dashboard/clock/test.cpp) | Host-compiled C++ output matched Python byte-for-byte. The MCU accepted the result. ESP32-S3 build passed. |
 | [Analyzer decoder](re/test_trace.py) | Synthetic 1 MS/s UART samples passed, including adjacent packets and a radio checksum error. No physical interprocessor recording yet. |
 

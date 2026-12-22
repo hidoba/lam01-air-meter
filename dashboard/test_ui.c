@@ -23,14 +23,14 @@ static unsigned pixel(int x,int y){
 static void check_scale_and_motion(int preview){
     s.window=0;s.battery=4;s.wifi=2;
     for(unsigned i=0;i<=61;i++){
-        Sample q={11*3600+59*60-1+i,{i?8+(i/4)%3:80,760+i*3,3+i/7},3,12};
+        Sample q={11*3600+59*60-1+i,{i?8+(i/4)%3:80,760+i*3,3+i/7},3,12,0};
         if(i==61)q.v[PM]=10;
         add(&s,q);
     }
     for(int i=0;i<30;i++)advance_motion(&s,5);
     draw(&s);
     // The earlier spike of 80 is outside the visible minute. Peak 10 -> 0..12.
-    assert(pixel(485,175-10*118/12)==0xffdc79);
+    assert(pixel(485,175-184*118/240)==0xffdc79);
     for(int x=54;x<=485;x++){
         assert(pixel(x,175)==0x7373aa);
         assert(pixel(x,319)==0x7373aa);
@@ -60,20 +60,54 @@ static void check_scale_and_motion(int preview){
     s.history=1;s.end=61;draw(&s);
     // The old spike re-enters at the left edge, without shrinking the line.
     assert(pixel(54,51)==0xff586d);
-    assert(pixel(485,175-8*118/12)==0xffdc79);
+    assert(pixel(485,175-183*118/240)==0xffdc79);
     s.history=0;s.end=62;
-    Sample zero={43201,{0,950,10},0,3};
+    Sample zero={43201,{0,950,10},0,3,0};
     add(&s,zero);draw(&s);
-    assert(pixel(485,175)==0x69f7b7);
+    assert(s.ring[s.count].v[PM]==0&&pixel(485,175)!=0x69f7b7);
     for(int i=0;i<61;i++)add(&s,zero);
     draw(&s);
     assert(pixel(485,175)==0x69f7b7);
     const int ppm[]={800,801,1499,1500};
     const unsigned color[]={0x69f7b7,0xffdc79,0xffdc79,0xff586d};
     for(int i=0;i<4;i++){
-        zero.v[CO2]=ppm[i];add(&s,zero);draw(&s);
+        zero.v[CO2]=ppm[i];
+        for(int j=0;j<10;j++)add(&s,zero);
+        draw(&s);
         assert(pixel(485,319-(ppm[i]-400)*118/1200)==color[i]);
     }
+}
+static void check_averages(void){
+    init(&s);
+    for(int i=1;i<=80;i++){
+        Sample q={i,{i,600+i,i},3,12,0};
+        add(&s,q);
+    }
+    // A ramp gives exact fractional means at a summary boundary.
+    Bucket*b=s.batches[80/SAMPLE_BATCH];
+    assert(b[PM].last==1410&&b[CO2].last==13510&&b[GAS].last==1560);
+    assert(s.ring[80].v[PM]==80&&s.ring[80].v[CO2]==680&&s.ring[80].v[GAS]==80);
+    Sample next={81,{MISS,681,81},3,12,0};
+    add(&s,next);
+    next.v[PM]=4;next.v[CO2]=682;next.v[GAS]=82;
+    add(&s,next);
+    assert(b[PM].gap&&b[PM].last==80&&b[CO2].last==13550&&b[GAS].last==1600);
+    next.v[GAS]=87;replace_latest(&s,next);
+    assert(b[GAS].last==1620&&s.count==82);
+    s.history=1;s.end=80;
+    for(int i=0;i<5;i++){
+        s.window=i;draw(&s);assert(s.columns[431].last==1560);
+    }
+    init(&s);s.clock_fixed=1;
+    for(int i=0;i<=40;i++){
+        Sample q={i<10?86340:i<40?0:60,{i,600+i,i},0,0,0};
+        add(&s,q);
+    }
+    assert(s.ring[40].rate==25&&s.ring[41].rate==30);
+    b=s.batches[1];
+    assert(b[PM].first==700&&b[PM].last==710);
+    assert(b[CO2].last==12760&&b[GAS].last==780);
+    init(&s);
 }
 static void check_axes(void){
     const int steps[]={15,300,600,3600,14400};
@@ -82,7 +116,7 @@ static void check_axes(void){
     unsigned start=stamp(2026,12,20,2,28,0);
     s.battery=4;s.wifi=2;
     for(int i=0;i<CAP;i++){
-        Sample q={start+i,{15,721,7},9,19};
+        Sample q={start+i,{15,721,7},9,19,0};
         if(i==43200)q.v[PM]=24;
         add(&s,q);
     }
@@ -117,7 +151,7 @@ static void check_axes(void){
     assert(pixel(485,175-15*118/18)==0xffdc79);
     s.history=0;s.end=s.count;
     for(int i=0;i<11;i++){
-        Sample q={start+CAP+i,{i?300:MISS,721,7},10,19};
+        Sample q={start+CAP+i,{i?300:MISS,721,7},10,19,0};
         add(&s,q);
     }
     draw(&s);
@@ -171,7 +205,7 @@ static void demo(void){
     unsigned start=stamp(2026,12,20,2,28,0);
     for(unsigned i=0;i<CAP;i++){
         unsigned part=i/4320, frac=i%4320;
-        Sample q={start+i,{0,0,0},3,8};
+        Sample q={start+i,{0,0,0},3,8,0};
         for(unsigned j=0;j<3;j++){
             int a=key[part][j],b=key[part<20?part+1:20][j];
             int wiggle=i==CAP-1?0:(int)((i/97+i/271)%5)-2;
@@ -219,6 +253,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
+    check_averages();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_axes();
@@ -252,7 +287,7 @@ int main(int argc,char**argv){
     assert(pixel(647,17)==0x121231&&pixel(655,20)!=0x121231);
     s.stale=s.wifi=s.clock_valid=0;
     for(unsigned i=0;i<CAP;i++){
-        Sample q={stamp(2026,12,21,0,0,0)+i,{15+i%3,810+i%25,4},11,22};
+        Sample q={stamp(2026,12,21,0,0,0)+i,{15+i%3,810+i%25,4},11,22,0};
         if(i==28200)q.v[GAS]=305;
         if(i==1210)q.v[PM]=MISS;
         add(&s,q);
@@ -260,12 +295,12 @@ int main(int argc,char**argv){
     assert(s.first==1&&s.end==CAP);
     assert(s.window==4);draw(&s);
     unsigned peak=0,gap=0;
-    for(unsigned i=0;i<432;i++)peak|=s.columns[i].high==305;
+    for(unsigned i=0;i<432;i++)peak|=s.columns[i].high==(305+4*4)*4;
     assert(peak);
     assert(s.batches[(1211/SAMPLE_BATCH)%SAMPLE_BATCHES][PM].gap);
     Sample newest=s.ring[s.count%CAP];
     newest.v[GAS]=990;replace_latest(&s,newest);draw(&s);
-    assert(s.columns[431].high==990);
+    assert(s.columns[431].high==(990+4*4)*4);
     newest.v[GAS]=4;replace_latest(&s,newest);
     for(unsigned i=0;i<3;i++)advance_motion(&s,5);
     const u8*strip=draw_strip(&s);
@@ -285,7 +320,7 @@ int main(int argc,char**argv){
     tap(270,209);assert(s.cursor<s.end);
     draw(&s);
     tap(235,22);assert(!s.history&&!s.cursor&&s.end==s.count);
-    Sample edge={stamp(2099,12,31,23,59,59),{65534,4999,16383},65534,65534};
+    Sample edge={stamp(2099,12,31,23,59,59),{65534,4999,16383},65534,65534,0};
     add(&s,edge);draw(&s);
     for(int i=0;i<5;i++){
         tap(730,22);tap(735,65+40*i);assert((int)s.window==i);

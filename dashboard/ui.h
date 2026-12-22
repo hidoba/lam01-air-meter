@@ -16,17 +16,19 @@ typedef unsigned int u32;
 #define TILE 3
 #define TILE_COLUMNS (STRIP_W/TILE)
 #define MURAL_ROWS (STRIP_H/TILE)
-#define SAMPLE_BATCH 16
+#define SAMPLE_BATCH 40
 #define SAMPLE_BATCHES ((CAP+SAMPLE_BATCH-1)/SAMPLE_BATCH+1)
 enum {PM,CO2,GAS};
-typedef struct { u32 clock; u16 v[3],fine,coarse; } Sample;
-typedef struct { u16 low,high,first,last; u8 gap; } Bucket;
+typedef struct { u32 clock; u16 v[3],fine,coarse,rate; } Sample;
+// Plot units retain fractional concentrations down to 1/20 of a raw unit.
+#define PLOT_SCALE 20
+typedef struct { int low,high,first,last; u16 raw_peak; u8 gap; } Bucket;
 typedef struct {
     unsigned count,end,first,window,history,cursor;
     int startx,starty,lastx,dragging;
     unsigned startend;
     int wifi,popup,pair,stale,fullclock,preview,battery,listening;
-    unsigned clock,motion[3];
+    unsigned clock,motion[3],minute_start,minute,rate;
     int clock_valid,clock_fixed,intensity[3];
     int clipped,art_grade[3];
     const u8 *font;

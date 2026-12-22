@@ -85,6 +85,7 @@ If the header already says **Connected**, check the clock. Otherwise follow [Wi-
 - Swipe a plot to look back through up to 24 hours of readings held in RAM. Tap a plot to inspect that instant across all three sensors. Tap **Back to live** in the header to resume following new readings.
 - Use the range menu to select 1 minute, 15 minutes, 1 hour, 6 hours or 24 hours. The renderer uses the coordinates supplied by the stock touchscreen interface, which supplies a single contact.
 - Pixel Console uses a dark palette, stepped panel edges, bitmap numbers and the pixel-art sky behind the readings. The header shows connection status, the current time and a five-segment battery gauge. Tap the Wi-Fi icon for details and setup. A dash inside the battery means the reading is unavailable.
+- Only the meter’s graph lines and their dots use trailing averages. PM2.5 uses about 20 seconds, CO₂ 10 seconds and HCHO 5 seconds. Missing readings break that sensor’s line and restart its average. The digits, history readout, PM2.5 scale and spike markers use the original readings. The separate live web dashboard, CSV and Home Assistant data stay unchanged.
 - Each plot has a solid baseline at 0 µg/m³, 400 ppm or 0.00 mg/m³. PM2.5 uses the 99th percentile of visible readings with about 17% headroom. A triangle at the top marks a peak above the scale. [Example of a reading of 15 and a brief spike to 24](dashboard/assets/pm-spike.png).
 - The grid follows the clock across all three charts. The 24-hour view labels 00:00, 04:00, 08:00, 12:00, 16:00 and 20:00. A dotted line marks midnight. The shorter ranges use hour, ten-minute, five-minute and fifteen-second intervals. The factory STM32 and UART bridge report hours and minutes, so sub-minute timing is approximate.
 - Dashed lines mark 5 and 15 µg/m³ for PM2.5 and 0.05 and 0.10 mg/m³ for HCHO when in view. CO₂ is green through 800 ppm, amber through 1,499 ppm and red from 1,500 ppm. The colors describe the current reading. [UK HSE guidance](https://www.hse.gov.uk/ventilation/using-co2-monitors.htm) associates sustained readings above 1,500 ppm in occupied rooms with poor ventilation.
@@ -120,7 +121,7 @@ The [one-time UART build](uart/README.md) shows the startup artwork from the fir
 
 ## Rendering on ARM9
 
-The firmware draws motion on a 3 × 3 pixel grid and blits a 300 × 426 strip on animation ticks. Normal redraws still update the whole dashboard. Sixteen-sample summaries speed up long history redraws and preserve peaks and gaps. Touch movement is coalesced at the display timer so fast drags do not queue full renders.
+The firmware draws motion on a 3 × 3 pixel grid and blits a 300 × 426 strip on animation ticks. Normal redraws still update the whole dashboard. Forty-sample summaries speed up long history redraws and preserve peaks and gaps. Touch movement is coalesced at the display timer so fast drags do not queue full renders.
 
 The animation timer targets 20 frames per second assuming a 100 Hz Melis tick. The emulator verifies the partial bitmap coordinates and full-frame fallback. The LCD transfer and achievable frame rate still need to be measured on the meter.
 
@@ -176,3 +177,9 @@ Use `--interface wlan0` to choose between adapters. The helper downloads the pin
 The Wi-Fi updater runs on a separate ESP32-S3 connected to the isolated GD25Q64C. It can install v1 and later full images, including changes to artwork. The updater can run its own service access point or join a locally configured network. The optional ESP32-S3 clock build can use the same local network settings for SNTP and send time to the STM32 over its verified UART protocol. See the [service setup and update commands](UPDATES.md).
 
 The firmware, display renderer and Wi-Fi client passed offline tests. ARM926 emulation exercised the two power screens, dashboard, representative UART replies and touch controls. The stock Wi-Fi radio reconnected after a restart. The companion converted the received UTC+8 time to local CET on the bench. Button behavior, charge thresholds and long-term stability still need more testing.
+
+## Additional offline and bench tools
+
+- Run `bash dashboard/build_web.sh` with Clang 21 and wasm-ld 21 to create a self-contained [display simulation](dashboard/web.html) at `dashboard/preview.html`. This uses the firmware renderer with fallback artwork and synthetic samples. Use `--captures` only for a private preview with your own decoded recordings. With Playwright and its Chromium installed, run `python3 dashboard/check_web.py`.
+- With the matching backups and build dependencies in place, `bash re/verify.sh` runs the offline extraction, index, build, ARM checks and host tests.
+- [Probe identification](nanodap_info.py) queries the MuseLab probe. The [STM32 backup helper](stm32_read.py) requires `LAM01_DAP_SERIAL`. [Example Linux USB rules](udev) include placeholders for your own serial numbers. See the [backup procedure](UPDATES.md#factory-backups) before connecting hardware.

@@ -15,6 +15,7 @@ secrets.*
 *.o
 *.sr
 *.csv
+!/wifi/partitions.csv
 *.jpg
 *.jpeg
 *.log

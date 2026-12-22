@@ -1,0 +1,33 @@
+"""Check the offline display simulation with Playwright and Chromium."""
+from pathlib import Path
+import os
+from playwright.sync_api import sync_playwright
+
+base=Path(__file__).resolve().parent
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+    p=browser.new_page(viewport={'width':1000,'height':820})
+    errors=[]
+    p.on('pageerror',lambda e: errors.append(str(e)))
+    p.goto((base/'preview.html').as_uri())
+    def state(i):return p.evaluate(f'ui.state({i})')
+    assert state(0)==86401
+    p.evaluate('tap(730,28);tap(730,105)')
+    assert state(4)==1
+    screen=p.locator('#screen')
+    screen.press('ArrowLeft')
+    assert state(3)==1 and state(1)==86401-216*900//431
+    p.evaluate('tap(260,210)')
+    assert state(2)==state(1)-900+206*900//431
+    screen.press('End')
+    assert state(3)==0 and state(1)==86401
+    p.evaluate('tap(40,20)')
+    assert state(5)==1
+    p.evaluate('tap(200,315)')
+    assert state(5)==0
+    p.click('#play')
+    p.wait_for_function('ui.state(0)>1 && ui.state(0)<86401')
+    p.click('#play')
+    assert not errors,errors
+    print('Browser replay, drag, cursor, range, history, live and Wi-Fi panel passed')
+    browser.close()

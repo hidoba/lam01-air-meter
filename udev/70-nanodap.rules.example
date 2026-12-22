@@ -1,0 +1,2 @@
+# Only this MuseLab probe's HID debug interface, for the active desktop user.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0d28", ATTRS{idProduct}=="0204", ATTRS{product}=="DAPLink CMSIS-DAP", ATTRS{serial}=="YOUR_USB_SERIAL", TAG+="uaccess"

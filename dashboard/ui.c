@@ -32,6 +32,7 @@ u32 stamp(int y,int m,int d,int h,int minute,int sec){
 }
 int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     if(n!=26||b[0]!=0x55||b[1]!=0xaa||b[2]!=0x81||b[24]!=0x44||b[25]!=0xbb)return 0;
+    q->rate=60;
     int hh=b[20]&31,mm=b[19]&63;
     int ext=(b[23]&128)&&(b[7]&128);
     q->clock=ext?stamp(2000+(b[23]&127),b[22]&127,b[21]&127,hh,mm,b[7]&63):0;
@@ -51,36 +52,68 @@ int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     }
     return 1;
 }
-static void empty(Bucket*b){
-    b->low=b->first=b->last=MISS;b->high=0;b->gap=0;
+// Each slot remembers the estimated samples/minute. Never look beyond the selected
+// instant, across a missing reading, or into overwritten history.
+enum { LONGEST=20 };
+static int plot_value(const Screen*s,unsigned n,int row){
+    static const int periods[]={LONGEST,10,5};
+    int j=n%CAP,sum=0,k=0;
+    int window=(periods[row]*s->ring[j].rate+59)/60;
+    int limit=min(window,n-s->first+1);
+    for(;k<limit;k++){
+        int v=s->ring[j].v[row];
+        if(v==MISS)break;
+        sum+=v;
+        if(--j<0)j=CAP-1;
+    }
+    return k?(sum*PLOT_SCALE+k/2)/k:-1;
 }
-static void observe(Bucket*b,u16 v){
-    if(v==MISS){b->gap=1;return;}
-    if(b->first==MISS)b->first=v;
+static void empty(Bucket*b){
+    b->low=0x7fffffff;b->first=b->last=-1;b->high=b->raw_peak=b->gap=0;
+}
+static void observe(Bucket*b,const Screen*s,unsigned n,int row){
+    int v=plot_value(s,n,row);
+    if(v<0){b->gap=1;return;}
+    b->raw_peak=max(b->raw_peak,s->ring[n%CAP].v[row]);
+    if(b->first<0)b->first=v;
     b->last=v;b->high=max(v,b->high);b->low=min(v,b->low);
 }
 static Bucket* batch(Screen*s,unsigned n){
     return s->batches[(n/SAMPLE_BATCH)%SAMPLE_BATCHES];
 }
-static void add_batch(Screen*s,unsigned n,const Sample*q){
+static void add_batch(Screen*s,unsigned n){
     Bucket*b=batch(s,n);
     for(int row=0;row<3;row++){
         if(n==1||n%SAMPLE_BATCH==0)empty(&b[row]);
-        observe(&b[row],q->v[row]);
+        observe(&b[row],s,n,row);
     }
 }
 void replace_latest(Screen*s,Sample q){
     if(!s->count)return;
     unsigned n=s->count;
+    q.rate=s->ring[n%CAP].rate;
     s->ring[n%CAP]=q;
-    for(unsigned i=max(1,n-n%SAMPLE_BATCH);i<=n;i++)add_batch(s,i,&s->ring[i%CAP]);
+    for(unsigned i=max(1,n-n%SAMPLE_BATCH);i<=n;i++)add_batch(s,i);
 }
 void add(Screen *s,Sample q){
     if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
     unsigned n=++s->count;
+    // The bridge only reports HH:MM. Start at the measured 25 polls/minute,
+    // then use complete, consecutive clock minutes. Exclude the boot fragment.
+    q.rate=60;
+    if(s->clock_fixed&&!s->fullclock){
+        if(!s->stale&&(n==1||s->minute!=q.clock)){
+            unsigned elapsed=n-s->minute_start;
+            if(s->minute_start&&(s->minute+60)%86400==q.clock&&elapsed>=10&&elapsed<=60)
+                s->rate=elapsed;
+            s->minute_start=n==1?0:n;
+            s->minute=q.clock;
+        }
+        q.rate=s->rate?s->rate:25;
+    }
     s->ring[n%CAP]=q;
-    add_batch(s,n,&q);
     s->first=n>CAP?n-CAP+1:1;
+    add_batch(s,n);
     if(!s->history)s->end=n;
     else if(s->end<s->first+spans[s->window] && n>CAP)
         s->end=s->first+spans[s->window];
@@ -411,8 +444,9 @@ static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad
 }
 static void merge(Bucket*dest,const Bucket*source){
     dest->gap|=source->gap;
-    if(source->first==MISS)return;
-    if(dest->first==MISS)dest->first=source->first;
+    if(source->first<0)return;
+    dest->raw_peak=max(dest->raw_peak,source->raw_peak);
+    if(dest->first<0)dest->first=source->first;
     dest->last=source->last;
     dest->low=min(dest->low,source->low);
     dest->high=max(dest->high,source->high);
@@ -469,17 +503,18 @@ static void chart(Screen*s,int row){
         int i=max(first,st+(column*span+P-1)/P);
         int end=min(en+1,st+((column+1)*span+P-1)/P);
         while(i<end&&s->count){
-            if(i%SAMPLE_BATCH==0&&i+SAMPLE_BATCH<=end){
+            // Recompute the oldest window if its original prefix has expired.
+            if(i%SAMPLE_BATCH==0&&i+SAMPLE_BATCH<=end&&i>=(int)s->first+LONGEST-1){
                 merge(b,&batch(s,i)[row]);i+=SAMPLE_BATCH;
             }else{
-                observe(b,s->ring[i%CAP].v[row]);i++;
+                observe(b,s,i,row);i++;
             }
         }
-        if(row!=PM&&b->first!=MISS){
-            int peak=b->high;
+        if(row!=PM&&b->first>=0){
+            int peak=(b->high+PLOT_SCALE-1)/PLOT_SCALE;
             if(peak>=motion_max[row])peak+=max(1,peak/12);
             hi=max(hi,peak);
-            lo=min(lo,b->low);
+            lo=min(lo,b->low/PLOT_SCALE);
         }
     }
     if(row==PM)hi=s->count?pm_limit(s,first,en):1;
@@ -502,14 +537,15 @@ static void chart(Screen*s,int row){
     // The CO2 warning includes the threshold itself. Keep 1499 and 1500
     // on opposite sides even when integer scaling maps both to one pixel.
     if(row==CO2)bad++;
+    int ceiling=hi*PLOT_SCALE,floor=lo*PLOT_SCALE;
     int px=0,py=0,connected=0;
     for(int column=0;column<=P;column++){
         const Bucket*b=&s->columns[column];
         int xx=X+column;
         int peak=b->high,trough=b->low,entry=b->first,last=b->last,gap=b->gap;
-        if(last==MISS){if(gap)connected=0;continue;}
-        int start_y=map_y(entry,lo,hi,top,h);
-        if(row==CO2&&entry<upper[row])start_y=max(start_y,bad);
+        if(last<0){if(gap)connected=0;continue;}
+        int start_y=map_y(entry,floor,ceiling,top,h);
+        if(row==CO2&&entry<upper[row]*PLOT_SCALE)start_y=max(start_y,bad);
         if(connected&&!gap&&xx>px){
             int yy=py;
             for(int x=px+1;x<xx;x++){
@@ -518,17 +554,19 @@ static void chart(Screen*s,int row){
             }
             start_y=yy;
         }
-        py=map_y(last,lo,hi,top,h);
-        if(row==CO2&&last<upper[row])py=max(py,bad);
-        trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,lo,hi,top,h),map_y(trough,lo,hi,top,h));
+        py=map_y(last,floor,ceiling,top,h);
+        if(row==CO2&&last<upper[row]*PLOT_SCALE)py=max(py,bad);
+        trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,floor,ceiling,top,h),map_y(trough,floor,ceiling,top,h));
         px=xx;connected=!gap;
     }
     const Sample*q=selected(s);
     if(q&&q->v[row]!=MISS){
         int x=s->cursor?X+((int)s->cursor-st)*P/span:X+P;
         if(s->cursor)rect(s,x,top,1,h+1,ink);
-        int y=map_y(q->v[row],lo,hi,top,h);
-        u32 dot=pal[grade(row,q->v[row])];
+        int v=plot_value(s,s->cursor?s->cursor:s->end,row);
+        int y=map_y(v,floor,ceiling,top,h);
+        if(row==CO2&&v<upper[row]*PLOT_SCALE)y=max(y,bad);
+        u32 dot=pal[v<=lower[row]*PLOT_SCALE?0:v>upper[row]*PLOT_SCALE-(row==CO2)?2:1];
         rect(s,x-4,y-4,9,9,mix(PLOT_BG,dot,71));
         rect(s,x-2,y-2,5,5,dot);
     }else if(!s->count){
@@ -537,7 +575,7 @@ static void chart(Screen*s,int row){
     // A clipped peak can be a single sample in a column of 200 readings.
     // Keep its actual grade and the unmodified reading in the history ring.
     if(row==PM)for(int col=0;col<=P;col++){
-        int peak=s->columns[col].high;
+        int peak=s->columns[col].raw_peak;
         if(peak>hi)for(int j=0;j<4;j++)
             rect(s,X+col-j,top-6+j,1+2*j,1,pal[grade(PM,peak)]);
     }

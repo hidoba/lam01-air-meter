@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LAM01 · Air quality</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#060c13;color:#eff5ff;font:15px/1.5 system-ui,sans-serif}
+main{width:min(100% - 32px,800px);margin:clamp(16px,5vh,60px) auto}
+header,footer,.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:20px;letter-spacing:-.4px;margin:0;font-weight:600}small{display:block;color:#9badbe;font:12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.13em;margin-bottom:4px}
+select,button{background:#152331;color:#e4ebf6;border:1px solid #2d4051;padding:10px 12px;font:inherit;border-radius:8px;cursor:pointer}
+canvas{display:block;width:100%;aspect-ratio:5/3;margin:20px 0;border-radius:14px;touch-action:none;box-shadow:0 12px 64px #01030590,0 0 0 1px #253545;cursor:crosshair}
+:focus-visible{outline:2px solid #51e6ba}input{width:100%;accent-color:#51e6ba;cursor:pointer}
+p{color:#9badbe;margin:10px 0;font-size:14px}label{flex:1;display:grid;align-items:center}output{color:#a5bbd0;min-width:83px;text-align:right;font-variant-numeric:tabular-nums}button{min-width:92px}b{color:#c7d7e5}
+</style><main><header><div><small>LAM01 &nbsp; / &nbsp; 800 × 480</small><h1>Display preview</h1></div>
+<select aria-label="Recording" id="source"><option value="running">Perfume response · recording</option><option value="recovery">Recovery · recording</option><option value="boot">Cold start · recording</option><option value="demo">24-hour history · simulation</option></select></header>
+<canvas id="screen" width="800" height="480" tabindex="0" aria-label="Dashboard. Drag right to go back in time, click a plot to inspect a sample, or use arrow keys and End."></canvas>
+<footer><button id="play">Replay</button><label><input id="seek" type="range" min="0" aria-label="Playback position"></label><output id="position"></output></footer>
+<p id="info"></p><p><b>Drag right</b> for older samples. Tap any graph to inspect all three values at that instant. The arrows move half a window. Select <b>Back to live</b> to follow the newest reading.</p>
+<script>
+const data=CAPTURES,bytes=Uint8Array.from(atob('WASM_BYTES'),c=>c.charCodeAt(0));
+const ui=new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+const $=q=>document.getElementById(q),canvas=$('screen'),ctx=canvas.getContext('2d'),img=ctx.createImageData(800,480),sel=$('source'),seek=$('seek');
+function paint(){
+ const src=new Uint8Array(ui.memory.buffer,ui.render(),800*480*3),dst=img.data;
+ for(let y=0,d=0;y<480;y++)for(let x=0,s=(479-y)*2400;x<800;x++,s+=3){dst[d++]=src[s+2];dst[d++]=src[s+1];dst[d++]=src[s];dst[d++]=255;}
+ ctx.putImageData(img,0,0);
+}
+function input(t,x,y){ui.event(t,Math.round(x),Math.round(y));if(t!==0)paint()}
+function touch(t,e){const r=canvas.getBoundingClientRect();input(t,(e.clientX-r.left)*800/r.width,(e.clientY-r.top)*480/r.height)}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch(0,e)};
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))touch(1,e)};
+canvas.onpointerup=e=>touch(2,e);
+function tap(x,y){input(0,x,y);input(2,x,y)}
+canvas.onkeydown=e=>{if(e.key==='End'){e.preventDefault();tap(225,23);return}
+ const dx={ArrowLeft:216,ArrowRight:-216}[e.key];
+ if(dx){e.preventDefault();input(0,270,210);input(1,270+dx,210);input(2,270+dx,210)}};
+function sample(i){
+ if(sel.value!=='demo'){ui.sample(i,...data[sel.value][i]);return}
+ let t=i/3600,a=Math.sin(t*0.9),b=Math.sin(i/110),p=Math.round(16+6*a+2*b+35*Math.exp(-((t-8)**2)/.14)+i%3);
+ ui.sample(i+43200,p,Math.round(790+130*a+20*b+270*Math.sin(t*.21)**2),Math.round(5+3*a+2*b+62*Math.exp(-((t-14)**2)/.7)),Math.round(p*.68),p+6);
+}
+let tick;
+function stop(){clearInterval(tick);tick=null;$('play').textContent=+seek.value===+seek.max?'Replay':'Play'}
+function time(i){return i>=3600?Math.floor(i/3600)+'h '+Math.floor(i%3600/60)+'m':i+'s'}
+function display(i){seek.value=i;$('position').value=time(i)+' / '+time(+seek.max);paint()}
+function fill(i){ui.start();for(let j=0;j<=i;j++)sample(j);display(i);stop()}
+sel.onchange=()=>{let demo=sel.value==='demo';seek.max=demo?86400:data[sel.value].length-1;
+ $('info').textContent=demo?'Simulated signals for testing long history. No network activity.':'One-second bins from your nanoDLA recording. PM2.5 and HCHO use the recovered conversions. CO₂ uses estimated duty cycle. Elapsed time is relative to this session.';
+ fill(+seek.max)};
+seek.oninput=()=>fill(+seek.value);
+$('play').onclick=()=>{if(tick){stop();return}if(+seek.value===+seek.max)fill(0);$('play').textContent='Pause';tick=setInterval(()=>{let i=+seek.value;for(let j=0;j<(sel.value==='demo'?120:1)&&i<+seek.max;j++)sample(++i);display(i);if(i===+seek.max)stop()},sel.value==='demo'?100:1000)};
+for(const opt of [...sel.options])if(opt.value!=='demo'&&!data[opt.value])opt.remove();
+sel.value='demo';
+sel.onchange();
+</script></main></html>

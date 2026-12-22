@@ -83,7 +83,7 @@ def main():
             paths['extra']=p
             listing.write_text('\n'.join(dis('extra'))+'\n')
         rel=str(listing.relative_to(OUT))
-        summary.append((str(p.resolve().relative_to(ROOT)),hex(base) if base is not None else '',p.stat().st_size,rel))
+        summary.append((str(p.absolute().relative_to(ROOT)),hex(base) if base is not None else '',p.stat().st_size,rel))
         for line in listing.read_text().splitlines():
             match=re.fullmatch(r'([a-f0-9]+) bl ([a-f0-9]+)',line)
             if match:
