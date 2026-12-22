@@ -20,5 +20,4 @@ case "${1:-}" in
         ;;
 esac
 python3 re/package.py --artwork "dashboard/build/$asset"
-python3 re/check_arm.py --assets "dashboard/build/$asset"
 (cd dashboard/build && sha256sum --check AIR-METER-SHA256SUMS)

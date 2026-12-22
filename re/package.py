@@ -1,4 +1,5 @@
 """Generate offline LAM01 TEST candidates only. Never opens a device."""
+import subprocess
 import argparse, hashlib, lzma, os, struct, sys, tempfile
 from pathlib import Path
 from extract import ROOT, OUT, verified, parse
@@ -12,6 +13,18 @@ def artifact(name,data):
         t.write(data)
     Path(t.name).replace(D/name)
     return hashlib.sha256(data).hexdigest()+'  '+name+'\n'
+def verify_release(code,patched,artwork):
+    # Check exactly the bytes to be published in a private staging directory.
+    with tempfile.TemporaryDirectory(dir=D) as tmp:
+        stage=Path(tmp)
+        (stage/'app_root.patched.text').write_bytes(code)
+        (stage/'TEST-stm32f071.bin').write_bytes(patched)
+        (stage/'assets.dat').write_bytes(artwork)
+        subprocess.run([sys.executable, ROOT/'re/check_arm.py','--build',stage,
+                        '--assets',stage/'assets.dat'],check=True)
+        for bmp in stage.glob('*.bmp'):
+            bmp.replace(D/bmp.name)
+
 def branch(src,target,link=False):
     rel=target-src-8
     assert rel%4==0 and -(1<<25)<=rel<(1<<25)
@@ -30,7 +43,6 @@ def make(artwork=None):
         patched[pos:pos+len(part)]=part
         print(f'STM32 {name:<10} {pos:#07x} {len(part):4} bytes')
     assert len(patched)==131072 and stm[0x1f000:]==patched[0x1f000:]
-    sums=artifact('TEST-stm32f071.bin',patched)
     index=[]
     parse(spi,0x24400,OUT/'root',index)
     entry=next(e for e in index if e['path']=='root/apps/app_root.axf')
@@ -108,6 +120,9 @@ def make(artwork=None):
             if f.read_bytes()!=expected:raise ValueError(rel)
         print('Re-extracted and compared',len(files),'payloads')
     name='TEST-gd25q64c.bin' if artwork is None else 'AIR-METER-gd25q64c.bin'
+    if artwork is not None:
+        verify_release(code,patched,artwork)
+    sums=artifact('TEST-stm32f071.bin',patched)
     sums+=artifact(name,image)
     artifact('app_root.patched.text',code)
     artifact('TEST-SHA256SUMS' if artwork is None else 'AIR-METER-SHA256SUMS',sums.encode('ascii'))

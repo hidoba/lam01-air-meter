@@ -28,6 +28,7 @@ function touch(t,e){const r=canvas.getBoundingClientRect();input(t,(e.clientX-r.
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch(0,e)};
 canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))touch(1,e)};
 canvas.onpointerup=e=>touch(2,e);
+canvas.onpointercancel=canvas.onlostpointercapture=()=>input(3,0,0);
 function tap(x,y){input(0,x,y);input(2,x,y)}
 canvas.onkeydown=e=>{if(e.key==='End'){e.preventDefault();tap(225,23);return}
  const dx={ArrowLeft:216,ArrowRight:-216}[e.key];

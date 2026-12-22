@@ -489,7 +489,9 @@ def test(extended,assets):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets',type=Path,default=B/'artwork-public.dat')
+    parser.add_argument('--build',type=Path,default=B)
     args=parser.parse_args()
+    B=args.build
     assets=args.assets.read_bytes()
     test_boot(assets)
     test_backlight_recovery(assets)

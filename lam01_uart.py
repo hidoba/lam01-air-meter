@@ -6,6 +6,7 @@ import lzma
 import os
 from pathlib import Path
 import secrets
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -43,8 +44,9 @@ def secret(create=False):
     return key
 
 
-def symbols(name):
-    return {parts[2]: int(parts[0], 16) for line in (OUT / (name+'.sym')).read_text().splitlines()
+def symbols(name, objects=None):
+    objects=objects or OUT
+    return {parts[2]: int(parts[0], 16) for line in (objects / (name+'.sym')).read_text().splitlines()
             if len(parts := line.split()) == 3}
 
 
@@ -54,12 +56,13 @@ def thumb_bl(pc, target):
     return struct.pack('<HH', 0xf000 | ((delta >> 12) & 2047), 0xf800 | ((delta >> 1) & 2047))
 
 
-def bridge():
+def bridge(objects=None):
+    objects=objects or OUT
     src = (ROOT / 'lam01-backup/stm32f071-a.bin').read_bytes()
     require(sha(src) == STM_HASH and src == (ROOT / 'lam01-backup/stm32f071-b.bin').read_bytes(),
             'STM32 backup mismatch')
-    code = (OUT / 'bridge.bin').read_bytes()
-    names = symbols('bridge')
+    code = (objects / 'bridge.bin').read_bytes()
+    names = symbols('bridge', objects)
     image = bytearray(src)
     require(0 < len(code) < 2048 and src[0x7000:0x7800] == b'\xff'*2048, 'Bridge space')
     image[0x7000:0x7000+len(code)] = code
@@ -118,14 +121,15 @@ def boot_logo(data):
     return bytes(image)
 
 
-def seed(data, key):
+def seed(data, key, objects=None):
+    objects=objects or OUT
     stock = factory()
     validate(data, stock)
     require(data[0x500000:0x500008] == b'LAM01V2\0' and not any(data[SCRATCH]), 'Need v2 artwork and free journal')
     bt = bytearray(data[START:STOP])
-    code = (OUT/'service.bin').read_bytes()
+    code = (objects/'service.bin').read_bytes()
     require(len(key) == 32 and 0 < len(code) <= 0x3fc0 and bt[0x4000:0x8000] == bytes([255])*0x4000
-            and symbols('service')['start'] == 0x80404000, 'BT1 layout')
+            and symbols('service', objects)['start'] == 0x80404000, 'BT1 layout')
     require(checksum(bt) == struct.unpack_from('<I',bt,12)[0] == 0x8a775477
             and bt[0x85b4:0x85b8] == bytes.fromhex('db1200eb'), 'BT1 revision')
     bt[0x4000:0x4000+len(code)] = code
@@ -297,10 +301,51 @@ def audit(source):
         print(' '.join(hex(i) for i in offsets))
 
 
+def publish(stage, destination):
+    # Never overwrite the only archived base or its matching object files.
+    previous = None
+    if destination.exists():
+        previous = Path(tempfile.mkdtemp(prefix='uart-previous-', dir=destination.parent))/'uart'
+        destination.rename(previous)
+    try:
+        stage.rename(destination)
+    except BaseException:
+        if previous is not None and not destination.exists():
+            previous.rename(destination)
+        raise
+    if previous is not None:
+        print('Previous UART build preserved at', previous)
+
+
+def build(data, compile_objects):
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.uart-', dir=OUT.parent) as tmp:
+        stage = Path(tmp)/'uart'
+        stage.mkdir()
+        if compile_objects:
+            subprocess.run(['bash', 'uart/compile.sh', stage], cwd=ROOT, check=True)
+        else:
+            for name in ('bridge', 'service'):
+                for ext in ('.bin', '.sym', '.elf'):
+                    shutil.copyfile(OUT/(name+ext), stage/(name+ext))
+        nor=seed(data,secret(True),stage)
+        mcu=bridge(stage)
+        lines=''
+        for path,blob in ((NOR,nor),(MCU,mcu),(OUT/'base.bin',data)):
+            candidate = stage/path.name
+            candidate.write_bytes(blob)
+            require(candidate.read_bytes()==blob, 'Staging mismatch for '+path.name)
+            lines+=sha(blob)+'  '+path.name+'\n'
+        (stage/'SHA256SUMS').write_text(lines)
+        publish(stage, OUT)
+        print(lines,end='')
+
+
 def main():
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=['build','audit','plan','probe','check','apply'])
+    parser.add_argument('--compile',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--source',type=Path,help='Exact base dashboard installed, before adding UART service')
     parser.add_argument('--target',type=Path,default=V1)
     parser.add_argument('--confirm',help='Full SHA-256 printed by plan')
@@ -316,14 +361,7 @@ def main():
         data=args.target.read_bytes()
         require(sha(data)+'  '+args.target.name in args.target.with_name('AIR-METER-SHA256SUMS').read_text().splitlines(),
                 'Check dashboard manifest')
-        nor=seed(data,secret(True))
-        mcu=bridge()
-        lines=''
-        for path,blob in ((NOR,nor),(MCU,mcu),(OUT/'base.bin',data)):
-            path.write_bytes(blob)
-            lines+=sha(blob)+'  '+path.name+'\n'
-        (OUT/'SHA256SUMS').write_text(lines)
-        print(lines,end='')
+        build(data,args.compile)
         return
     packet=None
     if args.action!='probe':

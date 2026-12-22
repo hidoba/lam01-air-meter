@@ -23,6 +23,11 @@ with sync_playwright() as pw:
     p.evaluate('tap(730,28);tap(730,105)')
     assert state(4)==1
     screen=p.locator('#screen')
+    for event in ('pointercancel','lostpointercapture'):
+        p.evaluate('input(0,270,210)')
+        screen.dispatch_event(event)
+        p.evaluate('window.baseValues=panel(520)')
+        p.wait_for_function('panel(520).some((v,i)=>v!==baseValues[i])',timeout=4000)
     screen.press('ArrowLeft')
     assert state(3)==1 and state(1)==86401-216*900//431
     p.evaluate('tap(260,210)')

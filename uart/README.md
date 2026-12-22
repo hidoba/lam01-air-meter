@@ -20,7 +20,7 @@ python3 re/test_uart.py
 python3 re/test_mailbox.py
 ```
 
-Archive the following files **privately** before building another release.
+The builder stages the complete set and moves an existing build into `dashboard/build/uart-previous-*/uart/` before publishing. If interrupted between renames, the previous directory remains there. Check its manifest before use. Keep a separate **private** archive of the following files outside the build tree.
 
 | File | Purpose |
 | --- | --- |
