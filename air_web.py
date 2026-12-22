@@ -83,6 +83,8 @@ class History:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
             db.execute("CREATE TABLE IF NOT EXISTS superseded (t INTEGER, pm25, co2, hcho, pm1, pm10)")
             db.execute("CREATE INDEX IF NOT EXISTS superseded_time ON superseded(t)")
+            identity = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
+            self.identity = identity[0] if identity else None
             now = int(time.time())
             self.stable_since = time.monotonic()
             self.clock_offset = now - self.stable_since
@@ -153,7 +155,8 @@ class History:
             db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (mac,))
             saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
         self.unpinned = None
-        if saved[0] != mac:
+        self.identity = saved[0]
+        if self.identity != mac:
             raise ValueError("Meter identity changed")
         self._record(db, row, acquired)
 
@@ -162,16 +165,17 @@ class History:
         self._flush(db)
         if self.unpinned is not None:
             self._pin(db)
-        saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
-        if saved and meter.mac != saved[0]:
+        # A confirmed pin is immutable. A locked database must not block
+        # acquisition or force the radio through network reconnect backoff.
+        if self.identity is not None and meter.mac != self.identity:
             meter.device = None
-            meter.mac = saved[0]
+            meter.mac = self.identity
         values = meter.read()
         row = (int(time.time()), *values)
-        if saved is None:
+        if self.identity is None:
             self.unpinned = (bytes(meter.mac), row, time.monotonic())
             self._pin(db)
-        elif saved[0] != bytes(meter.mac):
+        elif self.identity != bytes(meter.mac):
             raise ValueError("Meter identity changed")
         else:
             self._record(db, row)

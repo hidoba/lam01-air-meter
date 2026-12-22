@@ -146,11 +146,16 @@ class WebTests(unittest.TestCase):
                 h._poll(db,meter)
                 other.execute("BEGIN IMMEDIATE")
                 for i in range(1,4):
+                    if i==2:
+                        other.rollback()
+                        other.execute("BEGIN EXCLUSIVE")
                     clock.return_value+=web.INTERVAL
                     started=time.monotonic()
                     h._poll(db,meter)
                     self.assertLess(time.monotonic()-started,web.INTERVAL/2)
                     self.assertEqual(len(h.pending),i)
+                    self.assertTrue(h.home_assistant()['online'])
+                    self.assertEqual(h.home_assistant()['time'],clock.return_value)
                 other.rollback()
                 clock.return_value+=web.INTERVAL
                 h._poll(db,meter)
