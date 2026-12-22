@@ -169,19 +169,20 @@ void add(Screen*s,Sample q){
                 if((!next&&!s->missed)||s->polls-s->missed>60)elapsed=CAP;
                 if(next&&s->aligned==1&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;
-                s->aligned=1;s->polls=0;s->minute=q.clock;
+                s->aligned=1;s->polls=s->offset=0;s->minute=q.clock;
                 if(s->missed>2){
                     // The first reply can be well inside a new minute.
                     // Keep the cadence estimate when it agrees with HH:MM.
                     unsigned offset=(s->missed+1)*60/s->rate-elapsed;
                     if(offset<60){
                         elapsed+=offset;q.clock+=offset;
-                        s->polls=offset*s->rate/60;
+                        // Estimated seconds do not count as observed polls.
+                        s->offset=offset;
                     }
                     s->aligned=2;
                 }
             }else{
-                unsigned offset=min(59,s->polls*60/s->rate);
+                unsigned offset=min(59,s->offset+s->polls*60/s->rate);
                 q.clock=s->minute+offset;
                 elapsed=q.clock-prev.clock;
             }
@@ -213,7 +214,7 @@ void add(Screen*s,Sample q){
             while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}
         }
     }else if(s->clock_fixed){
-        s->rate=25;s->minute=q.clock;s->polls=1;
+        s->rate=25;s->minute=q.clock;s->polls=1;s->offset=0;
     }
     append(s,q);
 reconcile:

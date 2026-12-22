@@ -38,8 +38,7 @@ void timer(void){
     }
     CALL(0x08001ddc);
 }
-void pump(void){
-    CALL(0x080057f0);
+static void pump_locked(void){
     if(!B->active||!(REG(0x4000481c)&128))return;
     if(B->active==1){
         if(B->age>600){stop();return;}
@@ -47,12 +46,23 @@ void pump(void){
             if(B->age<B->tx)return;
             B->tx=0;
         }
+        // Defer a retry when a byte is already waiting for the RX interrupt.
+        if(REG(0x4000481c)&32)return;
         REG(0x40004828)=(u8)("AMU1"[B->tx]);
         if(++B->tx==4)B->tx=B->age+25;
     }else if(B->length&&B->length<=260&&B->tx<B->length){
         REG(0x40004828)=B->packet[B->tx];
         if(++B->tx==B->length){B->tx=0;B->length=0;}
     }
+}
+void pump(void){
+    CALL(0x080057f0);
+    // rx() changes both active and tx on the boot ACK. Keep that transition
+    // atomic with respect to the trigger test, TDR write and index update.
+    u32 mask;
+    __asm volatile("mrs %0, primask\n cpsid i" : "=r"(mask) :: "memory");
+    pump_locked();
+    __asm volatile("msr primask, %0" :: "r"(mask) : "memory");
 }
 void rx(void){
     if(!B->active){CALL(0x08000184);return;}

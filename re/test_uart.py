@@ -114,8 +114,28 @@ def bridge():
     put(4,0x31414d41)
     call('uart_init')
     assert get(8)==1 and pump(4)==b'AMU1'
-    ack(0)
-    assert get(8)==2
+    # Queue the last byte of the boot ACK during the trigger retry branch.
+    # Unicorn has no NVIC here, so dispatch the pending RX as soon as unmasked.
+    from unicorn.arm_const import UC_ARM_REG_PRIMASK
+    for b in word(0x414c)[:3]:
+        u.mem_write(0x40004824,word(b))
+        call('rx')
+    pending=[]
+    def interrupt(c,access,addr,size,val,ctx):
+        assert c.reg_read(UC_ARM_REG_PRIMASK)==1
+        pending.append(True)
+        c.mem_write(0x40004824,word(0))
+        c.mem_write(0x4000481c,word(128|32))
+    hook=u.hook_add(uni.UC_HOOK_MEM_READ,interrupt,begin=R+0x2018,end=R+0x2018)
+    put(20,25)
+    u.mem_write(0x40004828,word(0x100))
+    call('pump')
+    u.hook_del(hook)
+    assert pending and not u.reg_read(UC_ARM_REG_PRIMASK)
+    assert bytes(u.mem_read(0x40004828,4))==word(0x100)
+    call('rx')
+    u.mem_write(0x4000481c,word(128))
+    assert get(8)==2 and not get(24) and get(16)==0x414c
     calls.clear()
     call('send_stock')
     assert not calls
