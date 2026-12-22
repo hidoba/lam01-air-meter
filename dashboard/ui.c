@@ -150,6 +150,13 @@ void add(Screen*s,Sample q){
             q.clock=prev.clock+elapsed;
             if(!s->fullclock)q.clock%=86400;
         }else if(s->fullclock){
+            // A short RTC stall can leave estimated slots ahead of the
+            // resumed clock. Replace the overlapping provisional tail only.
+            unsigned ahead=prev.clock-q.clock;
+            if(q.clock>s->minute&&ahead<60&&ahead<=s->count-s->first){
+                s->count-=ahead;
+                elapsed=0;
+            }
             s->polls=q.clock==s->minute?2:1;
             s->minute=q.clock;
         }else{

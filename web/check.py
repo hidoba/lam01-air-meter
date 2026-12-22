@@ -58,5 +58,18 @@ with sync_playwright() as pw:
         await refresh();
     }""")
     assert page.evaluate('cursor===13606 && end===100000 && shown.length===2')
+    for width in (360,1200):
+        page.set_viewport_size(dict(width=width,height=760))
+        assert page.evaluate("""()=>{
+            shown=[[stop,150,4800,1.8,12,14]];
+            return panels.every(p=>{
+                const ctx=p.c.getContext('2d'), ys=[];
+                const fill=ctx.fillText;
+                ctx.fillText=(label,x,y)=>{if(x===44)ys.push(y)};
+                plot(p,shown[0]);
+                ctx.fillText=fill;
+                return ys.length>=2 && ys.every((y,i)=>!i||ys[i-1]-y>=15);
+            });
+        }""")
     browser.close()
     print('Empty chart and round-trip drag passed')

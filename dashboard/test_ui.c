@@ -350,6 +350,15 @@ static void check_stalled_recovery(void){
         assert(s.count>provisional&&s.ring[1].v[PM]==17);
         for(unsigned n=4;n<=provisional;n++)assert(s.ring[n].v[PM]==MISS);
     }
+    for(int repeats=2;repeats<=24;repeats++){
+        init(&s);s.clock_fixed=s.fullclock=1;
+        Sample q={stamp(2026,1,1,12,0,0),{17,700,5},0,0,0};
+        for(int i=0;i<120;i++){q.clock++;add(&s,q);}
+        for(int i=0;i<repeats;i++)add(&s,q);
+        q.clock++;q.v[PM]=8;add(&s,q);
+        assert(s.count==121&&s.ring[1].v[PM]==17&&s.ring[121].clock==q.clock);
+        assert(s.ring[121].v[PM]==8&&s.end==121);
+    }
     for(unsigned rate=28;rate<=60;rate++){
         init(&s);s.clock_fixed=1;
         Sample q={0,{17,700,5},0,0,0};

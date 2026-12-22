@@ -75,14 +75,16 @@ function plot(p,selected){
   ctx.textAlign='right';ctx.setLineDash([]);
   line(l,b,r,b,'#53547b');
   ctx.fillStyle='#b4b4d7';ctx.fillText(fmt(base),l-8,b);
+  let previousLabel=b;
   for(const [mark,color] of [[low,colors[1]],[high,colors[2]]]){
     if(mark>cap)continue;
     ctx.setLineDash([4,6]);line(l,y(mark),r,y(mark),color+'70');
-    ctx.fillStyle=color;ctx.fillText(fmt(mark),l-8,y(mark));
+    if(previousLabel-y(mark)>=15 && y(mark)-top>=15){
+      ctx.fillStyle=color;ctx.fillText(fmt(mark),l-8,y(mark));
+      previousLabel=y(mark);
+    }
   }
-  if([low,high].every(v=>v>cap||y(v)-top>15)){
-    ctx.fillStyle='#b4b4d7';ctx.fillText(fmt(cap),l-8,top);
-  }
+  ctx.fillStyle='#b4b4d7';ctx.fillText(fmt(cap),l-8,top);
   ctx.setLineDash([]);ctx.lineCap='round';
   let prev=null;
   for(const row of shown){
