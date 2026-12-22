@@ -281,7 +281,7 @@ static void check_cadence(void){
     assert(s.count>200&&s.ring[s.count].v[PM]==99);
     for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==s.ring[n-1].clock+1);
     q.clock++;add(&s,q);
-    assert(s.count==1&&s.ring[1].clock==q.clock);
+    assert(s.count==2&&s.ring[2].clock==q.clock&&s.ring[1].clock==q.clock-1);
     for(unsigned missed=24;missed<=28;missed++){
         init(&s);s.clock_fixed=1;q.clock=43200;q.v[PM]=17;
         for(int i=0;i<25;i++)add(&s,q);
@@ -361,7 +361,7 @@ static void check_stalled_recovery(void){
         Bucket *b=&s.batches[0][PM];
         assert(s.count==11&&b->last==PLOT_SCALE&&b->gap);
     }
-    for(int repeats=2;repeats<=24;repeats++){
+    for(int repeats=2;repeats<=100;repeats++){
         init(&s);s.clock_fixed=s.fullclock=1;
         Sample q={stamp(2026,1,1,12,0,0),{17,700,5},0,0,0};
         for(int i=0;i<120;i++){q.clock++;add(&s,q);}

@@ -150,10 +150,11 @@ void add(Screen*s,Sample q){
             q.clock=prev.clock+elapsed;
             if(!s->fullclock)q.clock%=86400;
         }else if(s->fullclock){
-            // A short RTC stall can leave estimated slots ahead of the
-            // resumed clock. Replace the overlapping provisional tail only.
+            // For a dated clock, minute is the last observed timestamp.
+            // One slot per second lets us recover the exact position of the
+            // resumed clock anywhere in the retained provisional tail.
             unsigned ahead=prev.clock-q.clock;
-            if(q.clock>s->minute&&ahead<60&&ahead<=s->count-s->first){
+            if(q.clock>s->minute&&ahead<=s->count-s->first){
                 // Move any observed gap to the resumed reading. Otherwise
                 // the average would reach across lost replies after rewind.
                 while(ahead--){
