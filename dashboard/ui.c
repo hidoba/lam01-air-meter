@@ -156,9 +156,19 @@ void add(Screen*s,Sample q){
                     elapsed=1;
                 }
                 if((!next&&!s->missed)||s->polls-s->missed>60)elapsed=CAP;
-                if(next&&s->aligned&&s->missed<=2&&s->polls>=10&&s->polls<=60)
+                if(next&&s->aligned==1&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
+                if(s->missed>2){
+                    // The first reply can be well inside a new minute.
+                    // Keep the cadence estimate when it agrees with HH:MM.
+                    unsigned offset=(s->missed+1)*60/s->rate-elapsed;
+                    if(offset<60){
+                        elapsed+=offset;q.clock+=offset;
+                        s->polls=offset*s->rate/60;
+                    }
+                    s->aligned=2;
+                }
             }else{
                 unsigned offset=min(59,s->polls*60/s->rate);
                 q.clock=s->minute+offset;

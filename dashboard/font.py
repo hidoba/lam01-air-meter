@@ -24,10 +24,13 @@ with (out/'font.h').open('w') as f:
     # The normal artwork resource still carries all three antialiased sizes.
     fallback=[]
     mono=bytearray()
-    for off,x,y,w,h,adv in glyphs[:74]:
-        fallback.append((len(mono),x,y,w,h,adv))
+    emergency=ImageFont.truetype('/usr/share/fonts/truetype/lato/Lato-Bold.ttf',14)
+    for c in regular:
+        mask,(x,y)=emergency.getmask2(c,mode='L',anchor='ls')
+        w,h=mask.size
+        fallback.append((len(mono),x,y,w,h,round(emergency.getlength(c))))
         for start in range(0,w*h,8):
-            mono.append(sum(((bitmap[off+p//4]>>(2*(p%4)+1))&1)<<(p-start)
+            mono.append(sum((mask[p]>=128)<<(p-start)
                             for p in range(start,min(w*h,start+8))))
     print('static const unsigned char fallback_bits[]={',file=f)
     for i in range(0,len(mono),30):print(','.join(map(str,mono[i:i+30]))+',',file=f)

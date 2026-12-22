@@ -11,6 +11,10 @@ import decode_co2, decode_hcho
 CAPTURES = ('co2-stock-boot.sr','co2-stock-running.sr','hcho-stock-boot.sr',
             'hcho-stock-recovery.sr','hcho-stock-running.sr','pms1003-stock-boot.sr')
 
+def read_capture(src):
+    channels = (0,3,6,7) if src.name.startswith('hcho') else (0,)
+    return decode_hcho.read_logic(src, channels)
+
 def recordings(root):
     paths = [root/name for name in CAPTURES]
     return paths if all(p.is_file() for p in paths) else []
@@ -103,21 +107,7 @@ def test(path,extended=False):
     if not sources:
         raise FileNotFoundError("Full private replay requires "+", ".join(CAPTURES))
     for src in sources:
-        import zipfile
-        with zipfile.ZipFile(src) as z:
-            meta=z.read('metadata').decode()
-        if 'probe7=D6' in meta:
-            hz,samples=decode_hcho.read_logic(src)
-        else:
-            import configparser
-            cfg=configparser.ConfigParser()
-            cfg.read_string(meta)
-            cfg=cfg['device 1']
-            v,unit=cfg['samplerate'].split()
-            hz=float(v)*{'MHz':1e6,'kHz':1e3}[unit]
-            assert cfg['probe1']=='D0' and cfg['unitsize']=='1'
-            with zipfile.ZipFile(src) as z:
-                samples=bytearray().join(z.read(f'logic-1-{i+1}')for i in range(len([n for n in z.namelist() if n.startswith('logic-1-')])))
+        hz,samples=read_capture(src)
         for t,b in decode_hcho.bursts(samples,hz,0):
             if len(b)==32 and b[:4]==b'BM\x00\x1c' and sum(b[:-2])==int.from_bytes(b[-2:],'big'):
                 m.rx(0x2c32,b)
