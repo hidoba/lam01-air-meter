@@ -123,8 +123,8 @@ static void check_averages(void){
         add(&s,q);
     }
     assert(s.rate==25&&s.ring[s.count].clock==120);
-    assert(s.ring[s.count-60].v[PM]==35&&!s.ring[s.count-60].held);
-    assert(s.ring[s.count-59].v[PM]==35&&s.ring[s.count-59].held);
+    assert(s.ring[s.count-60].v[PM]==35&&s.ring[s.count-60].flags!=HELD);
+    assert(s.ring[s.count-59].v[PM]==35&&s.ring[s.count-59].flags==HELD);
     s.window=0;draw(&s);tap(54,140);
     assert(s.cursor==s.count-60&&s.ring[s.cursor].clock==60);
     tap(225,23);
@@ -137,7 +137,7 @@ static void check_averages(void){
     for(unsigned i=s.count-60;i<s.count;i++){
         Sample v=s.ring[i%CAP];
         assert(v.clock==180-(s.count-i));
-        if(!v.held){
+        if(v.flags!=HELD){
             assert(v.v[CO2]==(actual?600+actual:660));
             actual++;
             spikes+=v.v[PM]==101;
@@ -168,6 +168,12 @@ static void check_cadence(void){
     for(unsigned n=s.first;n<=s.count;n++)
         assert(s.ring[n%CAP].clock==(n-s.first)%86400);
 
+    // A provisional gap may move the end of a full day, not its cursor.
+    s.history=1;s.cursor=s.count-500;
+    unsigned cursor=s.cursor;
+    s.stale=1;q.v[PM]=MISS;add(&s,q);
+    s.stale=0;q.v[PM]=10;add(&s,q);
+    assert(s.history&&s.cursor==cursor&&s.end==s.count);
     // A slower, uninterrupted minute cannot manufacture missing values.
     init(&s);s.clock_fixed=1;
     q.clock=0;add(&s,q);
@@ -188,6 +194,13 @@ static void check_cadence(void){
     q.clock=180;add(&s,q);
     assert(s.count==122&&s.ring[120].v[PM]==MISS&&s.ring[121].v[PM]==12);
     for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
+    init(&s);s.clock_fixed=1;
+    q.clock=60;q.v[PM]=90;
+    for(int i=0;i<26;i++)add(&s,q);
+    s.stale=1;q.v[PM]=MISS;add(&s,q);
+    s.stale=0;q.clock=120;q.v[PM]=1;add(&s,q);
+    Bucket *tail=&s.batches[s.count/SAMPLE_BATCH][PM];
+    assert(tail->gap&&tail->last==PLOT_SCALE&&s.ring[s.count].flags==AFTER_GAP);
     // Periodic missed replies cannot accumulate drift over many minutes.
     for(int rate=23;rate<=30;rate++){
         init(&s);s.clock_fixed=1;

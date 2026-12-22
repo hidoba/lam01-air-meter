@@ -32,7 +32,7 @@ u32 stamp(int y,int m,int d,int h,int minute,int sec){
 }
 int decode(Sample *q,const u8 *b,int n,int *radio,int *dated){
     if(n!=26||b[0]!=0x55||b[1]!=0xaa||b[2]!=0x81||b[24]!=0x44||b[25]!=0xbb)return 0;
-    q->held=0;
+    q->flags=0;
     int hh=b[20]&31,mm=b[19]&63;
     int ext=(b[23]&128)&&(b[7]&128);
     q->clock=ext?stamp(2000+(b[23]&127),b[22]&127,b[21]&127,hh,mm,b[7]&63):0;
@@ -64,6 +64,7 @@ static int plot_value(const Screen*s,unsigned n,int row){
         int v=s->ring[j].v[row];
         if(v==MISS)break;
         sum+=v;
+        if(s->ring[j].flags==AFTER_GAP){k++;break;}
         if(--j<0)j=CAP-1;
     }
     return k?(sum*PLOT_SCALE+k/2)/k:-1;
@@ -75,7 +76,8 @@ static void observe(Bucket*b,const Screen*s,unsigned n,int row){
     int v=plot_value(s,n,row);
     if(v<0){b->gap=1;return;}
     int raw=s->ring[n%CAP].v[row];
-    if(!s->ring[n%CAP].held&&raw>b->raw_peak){b->raw_peak=raw;b->peak_at=n;}
+    if(s->ring[n%CAP].flags==AFTER_GAP)b->gap=1;
+    if(s->ring[n%CAP].flags!=HELD&&raw>b->raw_peak){b->raw_peak=raw;b->peak_at=n;}
     if(b->first<0)b->first=v;
     b->last=v;b->high=max(v,b->high);b->low=min(v,b->low);
 }
@@ -95,7 +97,7 @@ void replace_latest(Screen*s,Sample q){
     // At a faster cadence we can reach estimated second 59 before the
     // real minute ends. Reclaim a held slot instead of dropping a poll.
     if(s->clock_fixed&&!s->fullclock&&s->polls<=60){
-        while(start>s->first&&s->ring[start%CAP].clock>s->minute&&!s->ring[start%CAP].held)
+        while(start>s->first&&s->ring[start%CAP].clock>s->minute&&s->ring[start%CAP].flags!=HELD)
             start--;
         for(unsigned i=start;i<n;i++){
             Sample v=s->ring[(i+1)%CAP];
@@ -103,7 +105,7 @@ void replace_latest(Screen*s,Sample q){
             s->ring[i%CAP]=v;
         }
     }
-    q.held=0;
+    if(start==n&&s->ring[n%CAP].flags==AFTER_GAP)q.flags=AFTER_GAP;
     s->ring[n%CAP]=q;
     for(unsigned i=max(1,start-start%SAMPLE_BATCH);i<=n;i++)add_batch(s,i);
 }
@@ -120,13 +122,13 @@ static void append(Screen*s,Sample q){
 // All gestures and scales use seconds. Hold the last observed value between
 // polls for a time-weighted average. Held slots do not count as extra peaks.
 void add(Screen*s,Sample q){
+    q.flags=0;
     if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
     if(s->clock_fixed&&s->count){
         // A missing reply has no RTC. Age the chart at the estimated rate
         // until we can replace the provisional gap with its measured length.
         if(!s->stale&&s->missed&&s->anchor>=s->first){
             s->count=s->anchor;
-            if(s->end>s->count)s->history=s->cursor=s->dragging=0;
             for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
         }
         Sample prev=s->ring[s->count%CAP];
@@ -156,15 +158,16 @@ void add(Screen*s,Sample q){
         }
         int gap=!s->stale&&s->missed;
         if(!s->stale)s->missed=0;
+        if(gap&&elapsed<=1)q.flags=AFTER_GAP;
         if(!elapsed){
             if(gap){
                 Sample missing=prev;
+                missing.flags=0;
                 missing.v[0]=missing.v[1]=missing.v[2]=missing.fine=missing.coarse=MISS;
                 replace_latest(s,missing);
             }
             replace_latest(s,q);
-            if(!s->history)s->end=s->count;
-            return;
+            goto reconcile;
         }
         if(elapsed>limit||elapsed>=CAP){
             // A discontinuous clock (e.g. DST) cannot share the same
@@ -173,14 +176,16 @@ void add(Screen*s,Sample q){
         }else{
             if(gap||(s->fullclock&&elapsed>6))
                 prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
-            prev.held=1;
+            prev.flags=HELD;
             while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}
         }
     }else if(s->clock_fixed){
         s->rate=25;s->minute=q.clock;s->polls=1;
     }
-    q.held=0;
     append(s,q);
+reconcile:
+    if(!s->history||s->end>s->count)s->end=s->count;
+    if(s->cursor>s->end)s->cursor=0;
 }
 static inline u8* pos(Screen*s,int x,int y){
     if(s->clipped)return s->strip+HEADER+3*((STRIP_Y+STRIP_H-1-y)*STRIP_W+x-STRIP_X);
@@ -534,7 +539,7 @@ static int pm_limit(Screen*s,int first,int end){
         for(int i=0;i<256;i++)s->bins[i]=0;
         int n=0,j=first%CAP;
         for(int i=first;i<=end;i++){
-            int v=s->ring[j].held?MISS:s->ring[j].v[PM];
+            int v=s->ring[j].flags==HELD?MISS:s->ring[j].v[PM];
             if(++j==CAP)j=0;
             if(v==MISS||(!shift&&(v>>8)!=prefix))continue;
             s->bins[(v>>shift)&255]++;
