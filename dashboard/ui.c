@@ -179,7 +179,9 @@ void add(Screen*s,Sample q){
                 if(next&&s->aligned==1&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;
                 s->aligned=1;s->polls=s->offset=0;s->minute=q.clock;
-                if(s->missed>2){
+                // HH:MM alone cannot locate a reply after a full day.
+                if(provisional>=CAP-1)elapsed=CAP;
+                else if(s->missed>2){
                     // The first reply can be well inside a new minute.
                     // Clamp both ends to the observed minute. A late estimate
                     // must not turn a gap into a full minute of held data.

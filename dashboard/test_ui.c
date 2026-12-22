@@ -307,6 +307,12 @@ static void check_cadence(void){
         for(unsigned n=s.count-60;n<s.count-held;n++)assert(s.ring[n].v[PM]==MISS);
         for(unsigned n=s.count-held;n<s.count;n++)assert(s.ring[n].v[PM]==8);
     }
+    // A minute-only reply after a day must not resurrect old samples.
+    init(&s);s.clock_fixed=1;q.clock=43200;q.v[PM]=17;add(&s,q);
+    s.stale=1;q.v[PM]=MISS;
+    for(int i=0;i<36124;i++)add(&s,q);
+    s.stale=0;q.clock=43500;q.v[PM]=8;add(&s,q);
+    assert(s.count==1&&s.ring[1].clock==43500&&s.ring[1].v[PM]==8);
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;

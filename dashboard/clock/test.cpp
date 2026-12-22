@@ -11,6 +11,18 @@ int main(int argc, char **){
     assert(clockPacket(t,bytes)==20 && bytes[17]==7);
     t.tm_wday=1;
     assert(clockPacket(t,bytes)==20);
+    for(unsigned n : {0u,19u,20u}){
+        struct Mock {
+            unsigned n;
+            bool flushed=false,ended=false;
+            unsigned write(const uint8_t*,unsigned){return n;}
+            void flush(){flushed=true;}
+            void end(){assert(flushed);ended=true;}
+        } serial{n};
+        bool released=false;
+        bool sent=writeClock(serial,bytes,20,[&]{assert(serial.ended);released=true;});
+        assert(released&&sent==(n==20));
+    }
     if(argc==1){
         assert(std::fwrite(bytes,1,20,stdout)==20);
         return 0;

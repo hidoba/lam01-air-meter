@@ -20,6 +20,7 @@ static bool armed=false;
 static bool hasSync=false;
 static uint32_t lastSent=0;
 static bool sent=false;
+static bool retry=false;
 static char line[116]={};
 static size_t used=0;
 static bool overflow=false;
@@ -73,7 +74,7 @@ void loop(){
         synced=false;sent=false;hasSync=true;
         Serial.println("SNTP synchronized.");
     }
-    if(armed&&hasSync&&WiFi.status()==WL_CONNECTED&&(!sent||(uint32_t)(millis()-lastSent)>=3600000)){
+    if(armed&&hasSync&&WiFi.status()==WL_CONNECTED&&((!sent&&!retry)||(uint32_t)(millis()-lastSent)>=(retry?5000u:3600000u))){
         time_t now=time(nullptr);
         struct tm local;
         localtime_r(&now,&local);
@@ -82,12 +83,10 @@ void loop(){
         if(len){
             Serial1.begin(9600,SERIAL_8N1,-1,CLOCK_TX);
             delay(10);
-            Serial1.write(bytes,len);
-            Serial1.flush();
-            Serial1.end();
-            pinMode(CLOCK_TX,INPUT);
-            sent=true;lastSent=millis();
-            Serial.println("RTC update transmitted.");
+            sent=writeClock(Serial1,bytes,len,[]{pinMode(CLOCK_TX,INPUT);});
+            retry=!sent;
+            lastSent=millis();
+            Serial.println(sent?"RTC update transmitted.":"Short RTC write. Retrying in 5 s.");
         }
     }
     delay(20);

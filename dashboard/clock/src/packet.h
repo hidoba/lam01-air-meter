@@ -17,3 +17,13 @@ inline unsigned clockPacket(const tm &t,uint8_t (&p)[20]){
     p[4]=c&255;p[5]=c>>8;
     return sizeof p;
 }
+
+// The port is already configured. Even a partial packet must release TX.
+template<class Port, class Release>
+bool writeClock(Port& port, const uint8_t* bytes, unsigned len, Release release){
+    bool complete=port.write(bytes,len)==len;
+    port.flush();
+    port.end();
+    release();
+    return complete;
+}
