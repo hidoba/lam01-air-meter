@@ -1,5 +1,6 @@
 """USB FEL transport for lam01_update. Requires the locally unpacked sunxi-tools."""
 import fcntl
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -88,12 +89,27 @@ class Fel:
             raise RuntimeError('FEL device changed')
         self.identify()
         with tempfile.TemporaryDirectory(dir=BACKUPS) as tmp:
+            files = {}
+            for address in addresses:
+                path = Path(tmp) / f'{address:06x}.bin'
+                data = sector(target, address)
+                with path.open('xb') as f:
+                    if f.write(data) != SECTOR:
+                        raise OSError("Short FEL staging write")
+                    f.flush()
+                    os.fsync(f.fileno())
+                files[address] = path
+            # Prove room for a full read even while every sector file is
+            # present. Release that space for sunxi-fel's temporary reads.
+            with tempfile.TemporaryFile(dir=tmp) as reserve:
+                os.posix_fallocate(reserve.fileno(), 0, SIZE)
             for address in addresses:
                 if self.read(address, SECTOR) != sector(source, address):
                     raise RuntimeError(f'Flash changed at {address:#x} before programming')
                 buf = sector(target, address)
-                file = Path(tmp) / f'{address:06x}.bin'
-                file.write_bytes(buf)
+                file = files[address]
+                if file.read_bytes() != buf:
+                    raise RuntimeError(f'Staged sector changed at {address:#x}')
                 print(f'Programming {address:#08x}', flush=True)
                 self.run('spiflash-write', hex(address), file)
                 if self.read(address, SECTOR) != buf:

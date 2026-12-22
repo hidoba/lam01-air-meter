@@ -1,5 +1,6 @@
 """Simulated sunxi-fel commands and real LAM01 files. No USB or serial I/O."""
 import io
+import errno
 import lzma
 from pathlib import Path
 import tempfile
@@ -65,6 +66,17 @@ class Updates(unittest.TestCase):
                   self.assertRaises(FileNotFoundError) as caught):
                 up.main()
             self.assertEqual(caught.exception.filename, str(missing))
+
+    def test_low_disk_before_write(self):
+        full = OSError(errno.ENOSPC, "Disk full")
+        for operation, outcomes in (("fsync", [None]*(len(up.ORDER)-1)+[full]),
+                                    ("posix_fallocate", [full])):
+            with (self.subTest(operation=operation),
+                  patch.object(fel.os, operation, side_effect=outcomes),
+                  self.assertRaises(OSError) as exc):
+                self.dev.program(self.stock, self.target, list(up.ORDER))
+            self.assertEqual(exc.exception.errno, errno.ENOSPC)
+            self.assertFalse(self.dev.writes)
 
     def test_round_trip(self):
         self.assertEqual(up.changes(self.stock, self.target), list(up.ORDER))

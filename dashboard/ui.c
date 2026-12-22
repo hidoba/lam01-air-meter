@@ -130,7 +130,7 @@ void add(Screen*s,Sample q){
         // A missing reply has no RTC. Age the chart at the estimated rate
         // until we can replace the provisional gap with its measured length.
         int stalled=!s->stale&&q.clock==s->minute&&(s->fullclock?s->polls>=2:
-            s->polls>=60||(s->missed&&s->count-s->anchor>=60));
+            s->polls>=60||(s->missed>=30&&s->count-s->anchor>=60));
         if(!s->stale&&!stalled&&s->missed&&s->anchor>=s->first){
             s->count=s->anchor;
             for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
