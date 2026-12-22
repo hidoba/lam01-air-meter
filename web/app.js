@@ -88,7 +88,8 @@ function plot(p,selected){
       ctx.fillStyle=colors[grade(v)];ctx.beginPath();
       ctx.moveTo(xx,top-9);ctx.lineTo(xx-4,top-3);ctx.lineTo(xx+4,top-3);ctx.fill();
     }
-    if(prev&&t-prev[0]<=15){
+    // Polls are five seconds apart. A failed poll backs off to ten seconds.
+    if(prev&&t-prev[0]<10){
       const a=prev[idx],sx=x(prev[0]);
       const cuts=[0,1,...[low,high,cap].map(m=>(m-a)/(v-a)).filter(f=>f>0&&f<1)].sort((a,b)=>a-b);
       for(let j=1;j<cuts.length;j++){
