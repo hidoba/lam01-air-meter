@@ -176,9 +176,10 @@ def main():
     before=bytes(flash)
     for cmd in (5,0x9f):
         assert boot(flash,fail=True,spi_error=cmd)==(b'',[]) and flash==before
-    corrupted=bytearray(flash)
-    corrupted[J+4096]^=1
-    assert boot(corrupted,fail=True)==(b'',[])
+    for offset in (0,1,2,3,4096):
+        corrupted=bytearray(flash)
+        corrupted[J+offset]^=1
+        assert boot(corrupted,fail=True)==(b'',[])
     assert boot(flash)[1] and L.collect(flash)==L.collect(target)
     assert boot(flash)==(b'',[])
     assert boot(flash,data)[1]==[]

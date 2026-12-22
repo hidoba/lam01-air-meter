@@ -40,13 +40,15 @@ def provision(network=None):
         print(string('PASSWORD',data['password']),file=header)
         print('static const bool JOIN_NETWORK = '+str(station).lower()+';',file=header)
         print('static const uint8_t PSK[] = {' + ','.join(map(str, key)) + '};', file=header)
+    clock=ROOT/'dashboard/clock/.private'
     if station:
-        clock=ROOT/'dashboard/clock/.private'
         clock.mkdir(mode=0o700,exist_ok=True)
         with (clock/'clock-network.h').open('w') as header:
             print(string('CLOCK_SSID',data['ssid']),file=header)
             print(string('CLOCK_PASSWORD',data['password']),file=header)
             print(string('CLOCK_TIMEZONE',settings.get('tz','UTC0')),file=header)
+    else:
+        (clock/'clock-network.h').unlink(missing_ok=True)
     print('Local TLS credentials prepared for', 'station mode' if station else 'service access point')
 
 

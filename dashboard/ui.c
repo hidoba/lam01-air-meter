@@ -124,10 +124,17 @@ void add(Screen*s,Sample q){
         unsigned elapsed=q.clock-prev.clock;
         if(!s->fullclock){
             // Stock HH:MM packets. Calibrate only on complete minutes.
-            if(!s->stale&&q.clock!=s->minute){
+            if(s->stale){
+                // Lost packets cannot report minute rollover. Advance at the
+                // calibrated cadence without retiming any earlier observation.
+                elapsed=s->polls*60/s->rate-(s->polls-1)*60/s->rate;
+                q.clock=(prev.clock+elapsed)%86400;
+                if(q.clock%60<elapsed){s->minute=q.clock-q.clock%60;s->polls=0;}
+                s->aligned=2; // predicted minute, ineligible for calibration
+            }else if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
                 elapsed=next&&s->aligned?60-prev.clock%60:next?1:62;
-                if(next&&s->aligned&&s->polls>=10&&s->polls<=60)s->rate=s->polls;
+                if(next&&s->aligned==1&&s->polls>=10&&s->polls<=60)s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
             }else{
                 unsigned offset=min(59,s->polls*60/s->rate);

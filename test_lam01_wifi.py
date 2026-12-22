@@ -1,6 +1,8 @@
 """Client and actual service engine over a local TLS socket pair. No network or board."""
 from contextlib import contextmanager, redirect_stdout
 import io
+import json
+from unittest.mock import patch
 from pathlib import Path
 import socket
 import ssl
@@ -10,6 +12,24 @@ import unittest
 
 import lam01_update as up
 import lam01_wifi as wifi
+
+
+class Provisioning(unittest.TestCase):
+    def test_return_to_ap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            private = root / 'wifi/.private'
+            private.parent.mkdir()
+            network = root / 'settings.json'
+            network.write_text(json.dumps(dict(ssid='example', password='test-only')))
+            clock = root / 'dashboard/clock/.private/clock-network.h'
+            clock.parent.parent.mkdir(parents=True)
+            with patch.multiple(wifi, ROOT=root, PRIVATE=private, KEY=private/'credentials.json'):
+                wifi.provision(network)
+                self.assertTrue(clock.exists())
+                wifi.provision()
+                self.assertFalse(clock.exists())
+                self.assertIn('JOIN_NETWORK = false', (private/'credentials.h').read_text())
 
 
 class TestService(unittest.TestCase):

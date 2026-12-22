@@ -24,6 +24,7 @@ ASSETS = {
 }
 INTERVAL = 5
 DAY = 86400
+CLOCK_GRACE = 300
 FIELDS = ("time", "pm25", "co2", "hcho", "pm1", "pm10")
 
 
@@ -73,7 +74,8 @@ class History:
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
             now = int(time.time())
-            db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
+            self.stable_since = time.monotonic()
+            self.clock_offset = now - self.stable_since
             self._reload(db, now)
 
     def _reload(self, db, now):
@@ -86,6 +88,13 @@ class History:
 
     def _record(self, db, row):
         now = row[0]
+        # Never purge a whole history on startup or a single NTP jump.
+        # Let the wall clock settle relative to the monotonic clock first.
+        tick = time.monotonic()
+        if abs(now - tick - self.clock_offset) > INTERVAL:
+            self.stable_since = tick
+            self.clock_offset = now - tick
+            self.revisit = now
         with self.lock:
             if self.rows and now <= self.rows[-1][0]:
                 self.revisit = now
@@ -98,7 +107,8 @@ class History:
         try:
             with db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
-                db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
+                if tick - self.stable_since >= CLOCK_GRACE:
+                    db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
             if self.revisit is not None and now >= self.revisit:
                 with self.lock:
                     self._reload(db, now)

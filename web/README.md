@@ -47,7 +47,7 @@ Example response to `GET /api/ha`
 
 ## Explore the readings
 
-- The computer polls every five seconds, even if the browser is closed. It keeps up to 24 hours in a local SQLite database under `.private/`, one file per meter IP. History begins when collection starts. Polling can wake active sampling on a meter in duty-cycle mode and increase battery use.
+- The computer polls every five seconds, even if the browser is closed. It shows the latest 24 hours from a local SQLite database under `.private/`, one file per meter IP. Cleanup waits for five minutes of stable host time after startup or a clock jump. Future-dated rows stay on disk until the clock catches up. History begins when collection starts. Polling can wake active sampling on a meter in duty-cycle mode and increase battery use.
 - Select 5 minutes, 1 hour, 6 hours or 24 hours. Drag a chart or use the arrows to move through history. Tap a point to inspect all sensors at the closest sample. Use **Back to live** or Escape to return. **Export CSV** downloads the visible samples with UTC timestamps.
 - Charts use the browser’s local timezone and the computer’s sample timestamps. **Connected** means the server recently received a valid reading. Missing data shows as dashes. A connection loss triggers retries with backoff. The meter’s Wi-Fi name and signal strength are absent from this reply.
 - The read-only endpoint `GET /api/readings` returns `online`, `now`, `current`, `fields` and `rows`. Times are Unix seconds. Add `?since=UNIX_SECONDS` to request only newer rows. PM1, PM2.5 and PM10 use µg/m³, CO₂ uses ppm and HCHO uses mg/m³.

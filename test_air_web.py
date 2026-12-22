@@ -86,6 +86,30 @@ class WebTests(unittest.TestCase):
                 h._record(db, (now + 5, *values))
                 self.assertEqual([r[0] for r in h.snapshot(0)['rows']], [now, now + 5])
 
+    def test_forward_jump(self):
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch('air_web.time.time') as clock,
+              patch('air_web.time.monotonic') as tick):
+            path = Path(tmp)/"test.sqlite"
+            now = 200000
+            clock.return_value, tick.return_value = now, 0
+            h = web.History(path)
+            values = web.decode(reply())
+            with sqlite3.connect(path) as db:
+                h._record(db, (now, *values))
+                tick.return_value = web.CLOCK_GRACE + 1
+                clock.return_value = now + 2 * web.DAY
+                h._record(db, (clock.return_value, *values))
+                h = web.History(path)
+                h._record(db, (clock.return_value + 5, *values))
+                clock.return_value = now + 10
+                h._record(db, (clock.return_value, *values))
+                self.assertEqual([r[0] for r in h.snapshot(0)['rows']], [now, now + 10])
+                tick.return_value += web.DAY + 1
+                clock.return_value += web.DAY + 1
+                h._record(db, (clock.return_value, *values))
+                self.assertFalse(db.execute('SELECT 1 FROM samples WHERE t=?',(now,)).fetchone())
+
     def test_history(self):
         now = int(time.time())
         with tempfile.TemporaryDirectory() as tmp:

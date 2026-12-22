@@ -177,7 +177,7 @@ The ESP32 stages the allowed sectors, verifies the full current and planned imag
 
 ## Optional network clock
 
-The optional `dashboard/clock` build preloads the configured network when the ignored clock credentials header is present. Add a POSIX `tz` setting to the local JSON file for the desired timezone. The default is UTC. Learn the UART wiring and isolation requirements in the [clock notes](RE.md#optional-esp32-clock). The private clock build enables time output with GPIO4 grounded at boot or after USB `ARM`. Keep the time-source TX isolated from the original Wi-Fi module's TX.
+The optional `dashboard/clock` build preloads the configured network when the ignored clock credentials header is present. Add a POSIX `tz` setting to the local JSON file for the desired timezone. The default is UTC. Learn the UART wiring and isolation requirements in the [clock notes](RE.md#optional-esp32-clock). Clock output defaults to disarmed on every boot, including with saved credentials. Send USB `ARM` after isolating the stock transmitter. Only an explicit `-DCLOCK_ARM_GPIO4=1` build with saved network credentials accepts a grounded GPIO4 at boot as authorization. Switching the service programmer back to AP provisioning removes the generated clock header for subsequent builds. Keep the time-source TX isolated from the original Wi-Fi module's TX.
 
 ## USB FEL and recovery
 

@@ -48,9 +48,11 @@ void setup(){
 #ifdef LOCAL_NETWORK
     configTzTime(CLOCK_TIMEZONE,"pool.ntp.org","time.cloudflare.com");
     WiFi.begin(CLOCK_SSID,CLOCK_PASSWORD);
+#if defined(CLOCK_ARM_GPIO4) && CLOCK_ARM_GPIO4
     pinMode(4,INPUT_PULLUP);
     armed=digitalRead(4)==LOW;
-    Serial.println("Join configured network. GPIO4 grounded or USB ARM enables time output.");
+    Serial.println("GPIO4 grounded or USB ARM enables time output.");
+#endif
 #else
     configTzTime(CLOCK_TZ,"pool.ntp.org","time.cloudflare.com");
 #endif

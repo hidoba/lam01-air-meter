@@ -79,7 +79,7 @@ static int allowed(Stage*s){
 }
 static int clear_marker(void){
     if(!program(JOURNAL,0)||!read_sector(JOURNAL,CHECK))return 0;
-    for(unsigned i=0;i<256;i++)if(CHECK[i]!=0xff)return 0;
+    for(unsigned i=0;i<SECTOR;i++)if(CHECK[i]!=0xff)return 0;
     return 1;
 }
 static int publish(Stage*s){
@@ -89,7 +89,13 @@ static int publish(Stage*s){
 }
 static int recovery(Stage*s,int required){
     if(!read_sector(JOURNAL,CHECK))return 0;
-    if(!same(CHECK,"AMJ1",4))return !required;
+    if(!same(CHECK,"AMJ1",4)){
+        // The seed contains zeros. A cleared NOR marker is all ones.
+        // Anything else could be a damaged commit in mid-publication.
+        if(required||(CHECK[0]!=0&&CHECK[0]!=0xff))return 0;
+        for(unsigned i=1;i<SECTOR;i++)if(CHECK[i]!=CHECK[0])return 0;
+        return 1;
+    }
     if(!read_sector(JOURNAL+19*SECTOR,CHECK))return 0;
     for(int i=0;i<64;i++)((u8*)s)[i]=CHECK[i];
     for(int i=0;i<32;i++)((u8*)s->tag)[i]=CHECK[64+i];

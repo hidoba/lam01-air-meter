@@ -149,8 +149,21 @@ static void check_cadence(void){
     for(unsigned n=s.first;n<=s.count;n++)
         assert(s.ring[n%CAP].clock==(n-s.first)%86400);
 
+    // A three-minute outage across midnight must not shift the last good poll.
+    init(&s);s.clock_fixed=1;
+    q.clock=86340;q.v[PM]=17;
+    for(int i=0;i<25;i++)add(&s,q);
+    assert(s.count==58&&s.ring[58].clock==86397);
+    s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
+    for(int i=0;i<75;i++)add(&s,q);
+    s.stale=0;q.clock=180;q.v[PM]=8;add(&s,q);
+    assert(s.count==241&&s.ring[58].v[PM]==17);
+    for(unsigned i=1;i<=241;i++){
+        assert(s.ring[i].clock==(86339+i)%86400);
+        if(i>60&&i<241)assert(s.ring[i].v[PM]==MISS);
+    }
     init(&s);s.clock_fixed=s.fullclock=1;
-    q.clock=stamp(2026,1,1,1,2,37);add(&s,q);
+    q.v[PM]=10;q.clock=stamp(2026,1,1,1,2,37);add(&s,q);
     q.v[PM]=20;q.clock+=2;add(&s,q);
     q.v[PM]=30;q.clock+=3;add(&s,q);
     Bucket*b=s.batches[0];
