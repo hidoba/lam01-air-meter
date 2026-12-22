@@ -32,6 +32,7 @@ with sync_playwright() as pw:
     page.mouse.down()
     page.mouse.move(x + .45*box['width'], y, steps=6)
     assert page.evaluate('shown.length===1 && end<now')
+    assert page.evaluate("$('#date').textContent.endsWith(time(9660,true)) && stop>9660")
     page.mouse.move(x, y)
     page.mouse.up()
     assert page.evaluate('!shown.length && cursor===null && end===null')

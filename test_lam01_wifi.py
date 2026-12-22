@@ -2,7 +2,7 @@
 from contextlib import contextmanager, redirect_stdout
 import io
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 import socket
 import ssl
@@ -98,6 +98,24 @@ class TestService(unittest.TestCase):
             up.update(dev, Path(tmp), self.stock, target)
         self.assertEqual(self.digest,up.sha(target))
         self.assertEqual(self.erased,addresses)
+
+    def test_slow_commit(self):
+        target = up.V1.read_bytes()
+        addresses = up.changes(self.stock, target)
+        for result in (TimeoutError(), ConnectionResetError(), b'', b'V'):
+            dev = wifi.Wireless()
+            dev.armed = True
+            dev.link = Mock()
+            dev.link.gettimeout.return_value = 180
+            dev.link.recv.side_effect = [b'S', result]
+            if result == b'V':
+                dev.program(self.stock, target, addresses)
+                dev.link.settimeout.assert_called_with(180)
+            else:
+                with self.assertRaisesRegex(RuntimeError,'Keep programmer power on'):
+                    dev.program(self.stock, target, addresses)
+            self.assertGreater(dev.link.settimeout.call_args_list[0].args[0], 51*len(addresses))
+            dev.link.sendall.assert_called_with(b'C')
 
     def test_staged_corruption(self):
         target = up.V1.read_bytes()

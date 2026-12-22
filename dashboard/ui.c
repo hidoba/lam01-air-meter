@@ -928,7 +928,12 @@ void gesture(Screen*s,int event,int x,int y){
     }else if(y>=TOP&&x>=X-8&&x<=X+P+8&&s->count){
         int col=clamp(x-X,0,P);
         int i=(int)s->end-span+(col*span+(span<P?P/2:P-1))/P;
-        if(y<chart_top(PM)&&s->markers[col])i=s->markers[col];
+        if(y<chart_top(PM)){
+            for(int d=3;d>=0;d--){
+                if(col>=d&&s->markers[col-d])i=s->markers[col-d];
+                if(col+d<=P&&s->markers[col+d])i=s->markers[col+d];
+            }
+        }
         s->cursor=clamp(i,s->first,s->end);s->history=1;
     }
 }

@@ -126,13 +126,14 @@ function draw(){
   $('#status').textContent=online?'Connected':'Meter offline';
   $('#status').classList.toggle('ok',online);
   const day=date(selected?.[0]??stop).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
-  $('#date').textContent=day+(cursor!=null&&selected?' · '+time(selected[0],true):'');
+  $('#date').textContent=day+((end!=null||cursor!=null)&&selected?' · '+time(selected[0],true):'');
   $('#live').hidden=end==null;
   $('#prev').disabled=!rows.length||start<=rows[0][0];
   $('#next').disabled=end==null||end>=now;
   $('#export').disabled=!shown.length;
   ranges.forEach(btn=>btn.setAttribute('aria-pressed',+btn.value===span));
   $('#caption').textContent=cursor!=null?'Inspecting the nearest reading · Esc to resume':
+    end!=null?(selected?'Historical reading · Esc to resume':'No readings in this window.'):
     !online?'No live data. Retrying automatically.':
     !shown.length?'No readings in this window.':
     'Recorded since '+time(rows[0][0],true)+' · Select a point to inspect all charts';

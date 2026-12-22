@@ -121,8 +121,19 @@ class Wireless:
         if self.receive(1) != b'S':
             raise RuntimeError('ESP32 rejected the staged update')
         # Separate commit. A disconnect before this byte leaves the chip intact.
-        self.link.sendall(b'C')
-        if self.receive(1) != b'V':
+        # The service replies only after erase, 16 pages per sector and
+        # verification. Each flash operation may wait up to three seconds.
+        timeout = self.link.gettimeout()
+        self.link.settimeout(180 + 17 * 3 * len(addresses))
+        print('Committing. Keep programmer power on and the LAM01 off until verified.', flush=True)
+        try:
+            self.link.sendall(b'C')
+            result = self.receive(1)
+        except (OSError, RuntimeError, KeyboardInterrupt) as exc:
+            raise RuntimeError('Programming status unknown. Keep programmer power on and the LAM01 off. '
+                               'Wait for completion and verify locally before retrying.') from exc
+        self.link.settimeout(timeout)
+        if result != b'V':
             raise RuntimeError('ESP32 failed to verify. Keep the LAM01 off and perform a fresh check')
 
 

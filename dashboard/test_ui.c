@@ -430,8 +430,10 @@ static void check_axes(void){
     assert(pixel(54+431/2,51)==0xff586d);
     assert(s.ring[43201].v[PM]==24);
 
-    tap(54+431/2,51);assert(s.cursor==43201);
-    tap(225,23);
+    for(int dx=-3;dx<=3;dx++){
+        tap(54+431/2+dx,54);assert(s.cursor==43201);
+        tap(225,23);
+    }
     s.window=0;s.history=1;s.end=43231;
     // The same spike in a close view of 61 samples.
     draw(&s);tap(54+431/2,51);assert(s.cursor==43201);
