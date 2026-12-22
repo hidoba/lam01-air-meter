@@ -123,6 +123,18 @@ class WebTests(unittest.TestCase):
                 self.assertEqual([r[:2] for r in web.History(path).snapshot(0)['rows']],
                                  [(1000, 11), (1005, 10), (1010, 12)])
 
+    def test_overlapping_hour(self):
+        now = 200000
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=now):
+            path = Path(tmp)/"test.sqlite"
+            web.History(path)
+            with sqlite3.connect(path) as db:
+                times = list(range(now-web.DAY, now+1, 5))+list(range(now-3598, now, 5))
+                db.executemany("INSERT INTO samples VALUES(?,?,?,?,?,?)",
+                               [(t, 9, 600, .04, 7, 11) for t in times])
+            h = web.History(path)
+            self.assertEqual([r[0] for r in h.snapshot(0)['rows']], sorted(times)[1:])
+
     def test_replaced_reading(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000):
             path = Path(tmp)/"test.sqlite"

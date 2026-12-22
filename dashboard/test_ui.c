@@ -193,6 +193,23 @@ static void check_cadence(void){
     assert(b[PM].gap&&b[PM].last==60);
     init(&s);
 }
+static void check_jumps(void){
+    for(int dated=0;dated<=1;dated++){
+        for(int back=0;back<=1;back++){
+            init(&s);s.clock_fixed=1;s.fullclock=dated;
+            Sample q={dated?stamp(2026,3,29,1,59,57):7140,{40,850,12},3,12,0};
+            if(back)q.clock+=3600;
+            add(&s,q);
+            s.history=s.cursor=s.dragging=1;
+            q.clock+=dated?3:60;
+            q.clock+=back?-3600:3600;
+            q.v[PM]=5;
+            add(&s,q);
+            assert(s.count==1&&s.end==1&&s.first==1&&s.ring[1].clock==q.clock);
+            assert(!s.history&&!s.cursor&&!s.dragging&&s.batches[0][PM].last==5*PLOT_SCALE);
+        }
+    }
+}
 static void check_axes(void){
     const int steps[]={15,300,600,3600,14400};
     const int span[]={60,900,3600,21600,86400};
@@ -343,7 +360,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    check_averages();check_cadence();
+    check_averages();check_cadence();check_jumps();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_axes();

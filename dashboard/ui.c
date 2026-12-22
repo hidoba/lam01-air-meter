@@ -156,12 +156,16 @@ void add(Screen*s,Sample q){
         // A dated duplicate replaces its earlier value. A normal 2–3 s
         // interval is not a missed poll. A failed poll already has MISS.
         if(!elapsed){replace_latest(s,q);return;}
-        if(elapsed>61||(s->fullclock&&elapsed>6)){
-            prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
-            if(elapsed>61)elapsed=2;
+        if(elapsed>61){
+            // A discontinuous clock (e.g. DST) cannot share the same
+            // seconds axis. Start a new segment at the corrected time.
+            s->count=s->cursor=s->history=s->dragging=0;
+        }else{
+            if(s->fullclock&&elapsed>6)
+                prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
+            prev.held=1;
+            while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}
         }
-        prev.held=1;
-        while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}
     }else if(s->clock_fixed){
         s->rate=25;s->minute=q.clock;s->polls=1;
     }

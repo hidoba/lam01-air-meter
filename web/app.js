@@ -158,7 +158,7 @@ for(const p of panels){
   c.onpointerup=e=>{
     if(drag&&!drag.moved&&shown.length){
       end=stop;cursor=start+span*clamp((e.clientX-c.getBoundingClientRect().left-p.px)/p.width,0,1);
-      draw();
+      cursor=shown[nearestIndex(cursor)][0];draw();
     }
     drag=null;
   };
@@ -184,9 +184,7 @@ async function refresh(){
     const res=await fetch('/api/readings?since='+since+version,{signal:AbortSignal.timeout(6000)});
     if(!res.ok)throw Error();
     const data=await res.json();
-    if(data.now<since||data.revision!==revision){
-      rows=[];cursor=end=drag=null;
-    }
+    if(data.now<since||data.revision!==revision)rows=[];
     revision=data.revision;
     now=data.now;online=data.online;
     rows=rows.concat(data.rows).filter(r=>r[0]>now-86400&&r[0]<=now);
@@ -194,6 +192,14 @@ async function refresh(){
       const latest=data.fields.map(key=>data.current[key]);
       while(rows.length&&rows.at(-1)[0]>=latest[0])rows.pop();
       rows.push(latest);
+    }
+    // A replacement snapshot can still contain the point being inspected.
+    if(end!=null){
+      if(!rows.length||end<rows[0][0])cursor=end=drag=null;
+      else{
+        end=Math.min(end,now);
+        if(cursor!=null&&(cursor<rows[0][0]||cursor>end))cursor=null;
+      }
     }
   }catch{online=false}
   draw();setTimeout(refresh,5000);
