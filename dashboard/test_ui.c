@@ -158,6 +158,15 @@ static void check_averages(void){
 static void check_cadence(void){
     init(&s);s.clock_fixed=1;
     Sample q={86340,{10,600,4},0,0,0};
+    for(int midnight=0;midnight<=1;midnight++){
+        init(&s);s.clock_fixed=1;
+        q.clock=midnight?86340:45240;
+        add(&s,q);add(&s,q);
+        q.clock=(q.clock+60)%86400;add(&s,q);
+        assert(s.count==4&&s.ring[4].clock==q.clock);
+        for(unsigned n=1;n<4;n++)assert((s.ring[n].clock+1)%86400==s.ring[n+1].clock);
+    }
+    init(&s);s.clock_fixed=1;q.clock=86340;
     add(&s,q);
     for(unsigned m=0;m<1440;m++){
         q.clock=m*60;

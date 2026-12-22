@@ -149,7 +149,12 @@ void add(Screen*s,Sample q){
             if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
                 elapsed=(q.clock+86400-prev.clock)%86400;
-                if(next&&!s->aligned&&!s->missed)elapsed=1;
+                if(next&&!s->aligned&&!s->missed&&s->count<=60){
+                    // The initial HH:MM had no seconds. Anchor its last
+                    // slot at :59 when the first boundary is observed.
+                    for(unsigned i=1;i<=s->count;i++)s->ring[i].clock+=elapsed-1;
+                    elapsed=1;
+                }
                 if((!next&&!s->missed)||s->polls-s->missed>60)elapsed=CAP;
                 if(next&&s->aligned&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;

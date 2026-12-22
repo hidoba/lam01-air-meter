@@ -54,7 +54,7 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('capture',type=Path)
     args=parser.parse_args()
-    hz,samples=read_logic(args.capture)
+    hz,samples=read_logic(args.capture, (0,1,2,3))
     fields='time_s direction opcode pm1 pm25 pm10 co2 hcho100 radio battery year month day hour minute second detail'.split()
     out=csv.DictWriter(sys.stdout,fields)
     out.writeheader()

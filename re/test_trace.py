@@ -27,11 +27,21 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as tmp:
     path=Path(tmp)/'synthetic.sr'
     with zipfile.ZipFile(path,'w') as archive:
-        archive.writestr('metadata','[device 1]\nunitsize=1\nprobe7=D6\nprobe8=D7\nsamplerate=1 MHz\ncapturefile=logic-1\n')
+        archive.writestr('metadata','[device 1]\nunitsize=1\nprobe1=D0\nprobe2=D1\nprobe3=D2\nprobe4=D3\nprobe7=D6\nprobe8=D7\nsamplerate=1 MHz\ncapturefile=logic-1\n')
         archive.writestr('logic-1-1',samples)
     output=subprocess.check_output([sys.executable,Path(__file__).with_name('trace.py'),path],text=True)
     parsed=list(csv.DictReader(output.splitlines()))
     assert len(parsed)==len(r) and parsed[0]['battery']=='0' and parsed[0]['pm10']=='24'
+
+    with zipfile.ZipFile(path) as archive:
+        meta=archive.read('metadata')
+    for bad in (meta.replace(b'probe1=D0',b'probe1=D1').replace(b'probe2=D1',b'probe2=D0'),
+                meta.replace(b'probe3=D2',b'')):
+        with zipfile.ZipFile(path,'w') as archive:
+            archive.writestr('metadata',bad)
+            archive.writestr('logic-1-1',samples)
+        result=subprocess.run([sys.executable,Path(__file__).with_name('trace.py'),path],capture_output=True)
+        assert result.returncode and b'matching probes' in result.stderr and not result.stdout
 
 # A poll on D0 starts in the idle gap between two D1 polls.
 samples=bytearray([255])*23000

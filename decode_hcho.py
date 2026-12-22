@@ -13,15 +13,15 @@ from zipfile import ZipFile
 QUERY = bytes.fromhex("42 4d 01 00 00 00 90")
 
 
-def read_logic(path):
+def read_logic(path, channels=(6, 7)):
     with ZipFile(path) as archive:
         cfg = configparser.ConfigParser()
         cfg.read_string(archive.read("metadata").decode())
         device = cfg["device 1"]
         if device.getint("unitsize") != 1 or any(
-            device.get(f"probe{i+1}") != f"D{i}" for i in (6, 7)
+            device.get(f"probe{i+1}") != f"D{i}" for i in channels
         ):
-            raise ValueError(f"{path} requires single-byte samples with D6 and D7 on bits 6 and 7")
+            raise ValueError(f"{path} requires single-byte samples with matching probes on bits {channels}")
         rate, unit = device["samplerate"].split()
         hz = float(rate) * {"Hz": 1, "kHz": 1000, "MHz": 1000000}[unit]
         prefix = device["capturefile"] + "-"
