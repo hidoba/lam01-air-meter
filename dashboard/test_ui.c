@@ -20,8 +20,49 @@ static unsigned pixel(int x,int y){
     const u8*p=s.bmp+HEADER+3*((H-1-y)*W+x);
     return p[0]|(p[1]<<8)|(p[2]<<16);
 }
+static void check_auto_range(void){
+    init(&s);draw(&s);
+    assert(s.range_choice==AUTO_RANGE&&s.window==1);
+    Sample q={0,{8,710,4},3,12,0};
+    for(unsigned t=0;t<=21600;t++){
+        q.clock=t;add(&s,q);
+        if(t==899||t==3599||t==21599){
+            draw(&s);assert(s.window==(t==899?1u:t==3599?2u:3u));
+        }
+        if(t==900||t==3600||t==21600){
+            draw(&s);assert(s.window==(t==900?2u:t==3600?3u:4u));
+        }
+    }
+    tap(730,22);tap(739,105);draw(&s);
+    assert(s.range_choice==1&&s.window==1);
+    add(&s,q);draw(&s);assert(s.window==1);
+    tap(270,110);assert(s.history);
+    tap(730,22);tap(739,265);draw(&s);
+    assert(s.range_choice==AUTO_RANGE&&s.window==4&&!s.history&&!s.cursor);
+
+    // A stock controller supplies only hours and minutes.
+    init(&s);s.clock_fixed=1;
+    for(int m=0;m<=15;m++){
+        q.clock=(86340+m*60)%86400;
+        for(int i=0;i<25;i++)add(&s,q);
+        if(m==14){draw(&s);assert(s.window==1);}
+    }
+    draw(&s);assert(s.window==2);
+
+    // Poll cadence and a midnight crossing must not change the thresholds.
+    init(&s);s.clock_fixed=s.fullclock=1;
+    q.clock=stamp(2026,1,1,23,50,0);
+    for(int i=0;i<450;i++){add(&s,q);q.clock+=2;}
+    draw(&s);assert(s.window==1);
+    s.stale=1;add(&s,q);draw(&s);assert(s.window==1);
+    gesture(&s,0,250,140);
+    s.stale=0;add(&s,q);draw(&s);assert(s.window==1);
+    gesture(&s,2,250,140);draw(&s);assert(s.history&&s.window==1);
+    tap(225,23);draw(&s);assert(!s.history&&s.window==2);
+    q.clock+=3600;add(&s,q);draw(&s);assert(s.count==1&&s.window==1);
+}
 static void check_scale_and_motion(int preview){
-    s.window=0;s.battery=4;s.wifi=2;
+    s.range_choice=s.window=0;s.battery=4;s.wifi=2;
     for(unsigned i=0;i<=61;i++){
         Sample q={11*3600+59*60-1+i,{i?8+(i/4)%3:80,760+i*3,3+i/7},3,12,0};
         if(i==61)q.v[PM]=10;
@@ -85,7 +126,7 @@ static void check_scale_and_motion(int preview){
 }
 static void check_clipped(void){
     for(int spike=200;spike<=400;spike+=200){
-        init(&s);s.window=0;
+        init(&s);s.range_choice=s.window=0;
         Sample q={0,{1,600,4},1,2,0};
         for(int i=0;i<60;i++){
             q.v[PM]=i==50?spike:1;
@@ -115,7 +156,7 @@ static void check_averages(void){
     assert(b[GAS].last==1620&&s.count==82);
     s.history=1;s.end=80;
     for(int i=0;i<5;i++){
-        s.window=i;draw(&s);assert(s.columns[431].last==1560);
+        s.range_choice=s.window=i;draw(&s);assert(s.columns[431].last==1560);
     }
     init(&s);s.clock_fixed=1;
     for(int i=0;i<=60;i++){
@@ -125,7 +166,7 @@ static void check_averages(void){
     assert(s.rate==25&&s.ring[s.count].clock==120);
     assert(s.ring[s.count-60].v[PM]==35&&s.ring[s.count-60].flags!=HELD);
     assert(s.ring[s.count-59].v[PM]==35&&s.ring[s.count-59].flags==HELD);
-    s.window=0;draw(&s);tap(54,140);
+    s.range_choice=s.window=0;draw(&s);tap(54,140);
     assert(s.cursor==s.count-60&&s.ring[s.cursor].clock==60);
     tap(225,23);
     for(int i=1;i<=30;i++){
@@ -278,7 +319,7 @@ static void check_cadence(void){
     s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
     for(int i=0;i<30;i++)add(&s,q);
     assert(s.count==last+72&&s.anchor==last&&s.end==s.count);
-    s.window=0;draw(&s);
+    s.range_choice=s.window=0;draw(&s);
     for(int col=0;col<432;col++)assert(s.columns[col].first<0);
     init(&s);s.clock_fixed=1;q.v[PM]=17;
     for(int i=0;i<90;i++)add(&s,q);
@@ -482,7 +523,7 @@ static void check_jumps(void){
     }
 }
 static void check_gap_column(void){
-    init(&s);s.window=4;
+    init(&s);s.range_choice=s.window=4;
     for(int i=0;i<=200;i++){
         Sample q={i,{1,700,i<70?1:i<100?MISS:11},0,0,0};
         add(&s,q);
@@ -512,12 +553,12 @@ static void check_axes(void){
         tap(54+431/2+dx,54);assert(s.cursor==43201);
         tap(225,23);
     }
-    s.window=0;s.history=1;s.end=43231;
+    s.range_choice=s.window=0;s.history=1;s.end=43231;
     // The same spike in a close view of 61 samples.
     draw(&s);tap(54+431/2,51);assert(s.cursor==43201);
     tap(225,23);
     for(int w=0;w<5;w++){
-        s.window=w;
+        s.range_choice=s.window=w;
         for(int t=0;t<3;t++){
             int seconds=t==0?8880:t==1?0:steps[w]-1;
             s.ring[s.end%CAP].clock=seconds;
@@ -537,7 +578,7 @@ static void check_axes(void){
         }
     }
     // A different peak distribution in scrollback, plus a missing sample.
-    s.window=1;s.history=1;s.end=43251;
+    s.range_choice=s.window=1;s.history=1;s.end=43251;
     draw(&s);
     assert(pixel(485,175-15*118/18)==0xffdc79);
     s.history=0;s.end=s.count;
@@ -654,7 +695,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    check_clipped();check_averages();check_cadence();check_stalled_recovery();check_jumps();
+    check_auto_range();check_clipped();check_averages();check_cadence();check_stalled_recovery();check_jumps();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_gap_column();check_axes();
@@ -694,7 +735,7 @@ int main(int argc,char**argv){
         add(&s,q);
     }
     assert(s.first==1&&s.end==CAP);
-    assert(s.window==4);draw(&s);
+    draw(&s);assert(s.window==4);
     unsigned peak=0,gap=0;
     for(unsigned i=0;i<432;i++)peak|=s.columns[i].high==(305+4*4)*4;
     assert(peak);

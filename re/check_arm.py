@@ -340,6 +340,7 @@ def test(extended,assets):
     assert arm.key_queries.count(6)==1 and arm.word(arm.light+0xd4)==8
     assert not arm.levels # wait for confirmation before moving
     assert arm.screens==1
+    assert arm.word(0x200014)==1  # Auto starts with a 15-minute window.
     # No second splash or hold after the power-on window.
     for row in range(3):
         pos=54+3*((479-130-144*row)*800+528)
@@ -380,6 +381,12 @@ def test(extended,assets):
     assert arm.strips==before+2
     arm.msg(0x13,0x13)
     assert arm.strips==before+2
+    arm.tap(730,22)
+    arm.tap(739,225)
+    assert arm.word(0x200014)==4
+    arm.tap(730,22)
+    arm.tap(739,265)
+    assert arm.word(0x200014)==1
     arm.tap(250,110)
     assert arm.word(0x200018)==1
     arm.tap(227,22)

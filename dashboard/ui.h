@@ -19,6 +19,7 @@ typedef unsigned int u32;
 #define SAMPLE_BATCH 40
 #define SAMPLE_BATCHES ((CAP+SAMPLE_BATCH-1)/SAMPLE_BATCH+1)
 enum {PM,CO2,GAS};
+enum { AUTO_RANGE=5 };
 enum { HELD=1, AFTER_GAP=2 };
 typedef struct { u32 clock; u16 v[3],fine,coarse,flags; } Sample;
 // Plot units retain fractional concentrations down to 1/20 of a raw unit.
@@ -27,7 +28,7 @@ typedef struct { int low,high,first,last; u16 raw_peak; u8 gap; unsigned peak_at
 typedef struct {
     unsigned count,end,first,window,history,cursor;
     int startx,starty,lastx,dragging;
-    unsigned startend;
+    unsigned startend,range_choice;
     int wifi,popup,pair,stale,fullclock,preview,battery,listening;
     unsigned clock,motion[3],polls,minute,rate,aligned,missed,anchor,offset;
     int clock_valid,clock_fixed,intensity[3];

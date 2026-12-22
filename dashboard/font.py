@@ -2,6 +2,7 @@
 from PIL import ImageFont
 from pathlib import Path
 from math import sin, tau
+import re
 import struct
 out=Path('dashboard/build')
 bitmap=bytearray()
@@ -25,7 +26,16 @@ with (out/'font.h').open('w') as f:
     fallback=[]
     mono=bytearray()
     emergency=ImageFont.truetype('/usr/share/fonts/truetype/lato/Lato-Bold.ttf',12)
+    # Preserve the font indices shared with the artwork. Omit only unused
+    # fallback bitmaps. Labels are literals, plus formatted numbers and units.
+    ui=Path(__file__).with_name('ui.c').read_text()
+    literals=re.findall(r'"([^"\n]*)"', '\n'.join(
+        line for line in ui.splitlines() if not line.startswith('static const char alphabet[')))
+    used=set(''.join(literals)+' 0123456789-:.µ³₂s')
     for c in regular:
+        if c not in used:
+            fallback.append(fallback[0])
+            continue
         mask,(x,y)=emergency.getmask2(c,mode='L',anchor='ls')
         w,h=mask.size
         fallback.append((len(mono),x,y,w,h,round(emergency.getlength(c))))

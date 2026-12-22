@@ -11,7 +11,7 @@ with sync_playwright() as pw:
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.goto((base/'preview.html').as_uri())
     def state(i):return p.evaluate(f'ui.state({i})')
-    assert state(0)==86401
+    assert state(0)==86401 and state(4)==4
     p.evaluate("""() => {
         window.panel = x => ctx.getImageData(x,50,260,400).data;
         window.basePlot = panel(100);
@@ -34,6 +34,11 @@ with sync_playwright() as pw:
     assert state(2)==state(1)-900+(206*900+430)//431
     screen.press('End')
     assert state(3)==0 and state(1)==86401
+    p.evaluate('tap(730,22);tap(739,265)')
+    assert state(4)==4
+    for seconds,window in [(0,1),(899,1),(900,2),(3599,2),(3600,3),(21599,3),(21600,4),(86400,4)]:
+        p.evaluate('t=>fill(t)',seconds)
+        assert state(4)==window,(seconds,state(4))
     p.evaluate('tap(40,20)')
     assert state(5)==1
     p.evaluate('tap(200,315)')

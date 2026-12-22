@@ -3,7 +3,7 @@ struct glyph {u16 off; signed char dx,dy; u8 w,h,advance;};
 #include "font.h"
 static const char alphabet[]=" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-+:.%/\1\2\3()";
 static const int spans[]={60,900,3600,21600,86400};
-static const char *const labels[]={"1 min","15 min","1 h","6 h","24 h"};
+static const char *const labels[]={"1 min","15 min","1 h","6 h","24 h","Auto"};
 static int absdiff(int a,int b){return a>b?a-b:b-a;}
 static int min(int a,int b){return a<b?a:b;}
 static int max(int a,int b){return a>b?a:b;}
@@ -16,7 +16,8 @@ static void bmp_header(u8*b,int w,int h){
 }
 void init(Screen *s){
     for(unsigned i=0;i<sizeof(*s);i++)((u8*)s)[i]=0;
-    s->window=4;
+    s->range_choice=AUTO_RANGE;
+    s->window=1;
     bmp_header(s->bmp,W,H);
     bmp_header(s->strip,STRIP_W,STRIP_H);
 }
@@ -837,9 +838,9 @@ static void header(Screen*s){
 static void menu(Screen*s){
     u32 bg=0x1c173f,ink=CONSOLE_INK,accent=0x69f7b7;
     if(s->popup==4){
-        pill(s,689,44,100,211,bg);
-        for(int i=0;i<5;i++){
-            if((int)s->window==i)pill(s,694,49+40*i,90,36,0x332a60);
+        pill(s,689,44,100,251,bg);
+        for(int i=0;i<=AUTO_RANGE;i++){
+            if((int)s->range_choice==i)pill(s,694,49+40*i,90,36,0x332a60);
             center(s,739,73+40*i,0,ink,labels[i]);
         }
         return;
@@ -889,6 +890,14 @@ static void right_panels(Screen*s){
     }
 }
 void draw(Screen*s){
+    // One slot per second, including the first observation. Keep the range
+    // stable under a finger, during inspection and while a gap is provisional.
+    if(s->range_choice==AUTO_RANGE&&!s->history&&!s->dragging){
+        unsigned count=s->missed?s->anchor:s->count;
+        unsigned i=1;
+        while(i<AUTO_RANGE-1&&count>(unsigned)spans[i])i++;
+        s->window=i;
+    }
     const Sample*q=selected(s);
     rect(s,0,0,W,H,CONSOLE_BG);
     header(s);
@@ -928,9 +937,13 @@ void gesture(Screen*s,int event,int x,int y){
     int prev=s->dragging;s->dragging=0;
     if(prev==2||absdiff(x,s->startx)>18||absdiff(y,s->starty)>20)return;
     if(s->popup==4){
-        if(x>=689&&y>=49&&y<249){
-            s->window=(y-49)/40;
-            if(s->count)seek(s,s->end,s->history);
+        if(x>=689&&y>=49&&y<289){
+            s->range_choice=(y-49)/40;
+            if(s->range_choice==AUTO_RANGE)seek(s,s->count,0);
+            else{
+                s->window=s->range_choice;
+                if(s->count)seek(s,s->end,s->history);
+            }
         }
         s->popup=0;
     }else if(s->popup){
