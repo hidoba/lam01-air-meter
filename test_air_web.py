@@ -128,6 +128,11 @@ class WebTests(unittest.TestCase):
                 self.assertEqual(h.home_assistant()['time'],1005)
                 self.assertEqual(len(h.pending),1)
                 other.rollback()
+                with patch.object(meter,'read',side_effect=TimeoutError):
+                    with self.assertRaises(TimeoutError):
+                        h._poll(db,meter)
+                self.assertFalse(h.pending)
+                self.assertEqual([r[0] for r in web.History(path).snapshot(0)['rows']],[1000,1005])
                 clock.return_value=1010
                 h._poll(db,meter)
                 self.assertFalse(h.pending)

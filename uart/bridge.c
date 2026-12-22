@@ -97,7 +97,12 @@ void radio_rx(void){
 #ifdef WT1_CET
     /* This WT1 sends UTC+8. EU transitions occur at 01:00 UTC, or
      * 09:00 on the last Sunday of March and October on that clock. */
-    unsigned hour=p[4], weekday=p[5];
+    // ISO weekday from the date. Jan 1, 2000 was Saturday. Count prior
+    // leap years through 2099 and avoid a division helper on Cortex-M0.
+    unsigned years=year-2000;
+    unsigned hour=p[4], weekday=5+years+(years+3)/4+day;
+    for(unsigned m=1;m<month;m++)weekday+=days[m-1]-28+(m==2 && year%4==0);
+    while(weekday>7)weekday-=7;
     unsigned passed=weekday==7 ? day>=25 && hour>=9 : day>=25+weekday;
     unsigned summer=(month>3 && month<10) || (month==3 && passed) ||
                     (month==10 && !passed);

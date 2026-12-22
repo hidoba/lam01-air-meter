@@ -118,6 +118,12 @@ class History:
         if len(self.pending) == self.pending.maxlen:
             print("Storage backlog full. Dropping oldest unsaved reading.", flush=True)
         self.pending.append(row)
+        self._flush(db)
+
+    def _flush(self, db):
+        if not self.pending:
+            return
+        now = self.pending[-1][0]
         try:
             with db:
                 # Keep the old value when a wall-clock correction reuses a
@@ -125,7 +131,7 @@ class History:
                 for pending in self.pending:
                     db.execute("INSERT INTO superseded SELECT * FROM samples WHERE t=?", (pending[0],))
                     db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", pending)
-                if tick - self.stable_since >= CLOCK_GRACE:
+                if time.monotonic() - self.stable_since >= CLOCK_GRACE:
                     db.execute("DELETE FROM superseded WHERE t < ?", (now - DAY,))
                     db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
             self.pending.clear()
@@ -137,6 +143,8 @@ class History:
             print("Could not save reading. Check local storage.", flush=True)
 
     def _poll(self, db, meter):
+        # Retry storage even when the next network request fails.
+        self._flush(db)
         saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
         if saved and meter.mac != saved[0]:
             meter.device = None

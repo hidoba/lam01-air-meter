@@ -65,6 +65,16 @@ def check():
                     assert cpu.u.mem_read(R+0x854, 3) == bytes([local.hour,15,20]), source
                     assert cpu.u.mem_read(R+0x85c, 4) == bytes([local.isoweekday(),local.month,local.day,local.year-2000]), source
                     cpu.call(0x529c)
+            for month,day in [(3,29),(10,25)]:
+                for hour in (8,9,10):
+                    source=datetime.datetime(2026,month,day,hour,tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+                    local=source.astimezone(ZoneInfo('Europe/Berlin'))
+                    payload=bytearray(clock(source)[12:])
+                    payload[5]=6
+                    assert deliver(cpu,radio(1006,payload))==3
+                    assert cpu.u.mem_read(R+0x854,1)==bytes([local.hour])
+                    assert cpu.u.mem_read(R+0x85c,1)==bytes([local.isoweekday()])
+                    cpu.call(0x529c)
             print('192 WT1 UTC+8 to CET/CEST samples passed')
 
 
