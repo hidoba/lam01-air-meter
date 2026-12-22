@@ -110,7 +110,7 @@ void replace_latest(Screen*s,Sample q){
 static void append(Screen*s,Sample q){
     unsigned n=++s->count;
     s->ring[n%CAP]=q;
-    s->first=n>CAP?n-CAP+1:1;
+    s->first=max(s->first,n>CAP?n-CAP+1:1);
     add_batch(s,n);
     if(!s->history)s->end=n;
     else if(s->end<s->first+spans[s->window] && n>CAP)
@@ -122,48 +122,56 @@ static void append(Screen*s,Sample q){
 void add(Screen*s,Sample q){
     if(!s->clock_fixed){s->clock=q.clock;s->clock_valid=1;}
     if(s->clock_fixed&&s->count){
+        // A missing reply has no RTC. Age the chart at the estimated rate
+        // until we can replace the provisional gap with its measured length.
+        if(!s->stale&&s->missed&&s->anchor>=s->first){
+            s->count=s->anchor;
+            if(s->end>s->count)s->history=s->cursor=s->dragging=0;
+            for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
+        }
         Sample prev=s->ring[s->count%CAP];
-        unsigned elapsed=q.clock-prev.clock;
-        // A missing poll lasts at least a second. Keep the last confirmed
-        // minute as the anchor and reconcile the rest when the RTC returns.
-        unsigned limit=61+s->missed*3;
-        if(s->stale){
-            s->missed++;
-            elapsed=1;
-            if(!s->fullclock){
-                // Keep the final second available for a late reply.
-                s->polls++;
-                if(prev.clock==s->minute+59&&s->missed<=60){
-                    // One gap at :59 is sufficient until the next minute
-                    // is certain. Never replace the same gap repeatedly.
-                    if(s->missed>1)return;
-                    elapsed=0;
-                }
-                q.clock=(prev.clock+elapsed)%86400;
-            }
+        unsigned elapsed=q.clock-prev.clock,limit=61+s->missed*6;
+        if(s->stale||(!s->fullclock&&s->polls>=60&&q.clock==s->minute)){
+            if(s->stale&&!s->missed)s->anchor=s->count;
+            unsigned n=s->stale?s->missed++:s->polls;
+            if(!s->fullclock)s->polls++;
+            elapsed=(n+1)*60/s->rate-n*60/s->rate;
+            q.clock=prev.clock+elapsed;
+            if(!s->fullclock)q.clock%=86400;
         }else if(!s->fullclock){
             if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
                 elapsed=(q.clock+86400-prev.clock)%86400;
                 if(next&&!s->aligned&&!s->missed)elapsed=1;
+                if(s->polls-s->missed>60)elapsed=CAP; // stalled RTC resumed
                 if(next&&s->aligned&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
             }else{
                 unsigned offset=min(59,s->polls*60/s->rate);
                 q.clock=s->minute+offset;
-                elapsed=s->polls>=60?1:q.clock-prev.clock;
+                elapsed=q.clock-prev.clock;
             }
             s->polls++;
         }
+        int gap=!s->stale&&s->missed;
         if(!s->stale)s->missed=0;
-        if(!elapsed){replace_latest(s,q);return;}
+        if(!elapsed){
+            if(gap){
+                Sample missing=prev;
+                missing.v[0]=missing.v[1]=missing.v[2]=missing.fine=missing.coarse=MISS;
+                replace_latest(s,missing);
+            }
+            replace_latest(s,q);
+            if(!s->history)s->end=s->count;
+            return;
+        }
         if(elapsed>limit||elapsed>=CAP){
             // A discontinuous clock (e.g. DST) cannot share the same
             // seconds axis. Start a new segment at the corrected time.
-            s->count=s->cursor=s->history=s->dragging=0;
+            s->first=s->count=s->cursor=s->history=s->dragging=0;
         }else{
-            if(s->fullclock&&elapsed>6)
+            if(gap||(s->fullclock&&elapsed>6))
                 prev.v[0]=prev.v[1]=prev.v[2]=prev.fine=prev.coarse=MISS;
             prev.held=1;
             while(--elapsed){if(++prev.clock==86400)prev.clock=0;append(s,prev);}

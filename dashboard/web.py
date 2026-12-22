@@ -14,7 +14,7 @@ for name in ['running','recovery','boot']:
     window=deque(maxlen=8)
     q=[65535]*5
     times=[-10]*5
-    for i in range(math.ceil(rows[-1][1])):
+    for i in range(math.floor(rows[-1][1])+1):
         while rows and rows[0][1]<i+1:
             _,t,what,v,*args=rows.pop(0)
             if what=='PM':
