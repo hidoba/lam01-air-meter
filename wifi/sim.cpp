@@ -60,9 +60,15 @@ struct Local {
 };
 struct Staging {
     uint8_t sectors[lam::fullCount][lam::block];
+    bool corrupt = false;
+    unsigned firstReads = 0;
     bool begin(){return true;}
     bool write(unsigned i,const uint8_t *p){memcpy(sectors[i],p,lam::block);return true;}
-    bool read(unsigned i,uint8_t *p){memcpy(p,sectors[i],lam::block);return true;}
+    bool read(unsigned i,uint8_t *p){
+        memcpy(p,sectors[i],lam::block);
+        if(corrupt && i==0 && ++firstReads==2)p[0]^=1;
+        return true;
+    }
 };
 static lam::Service<Memory, Local, Hash, Staging> engine;
 int main(int argc, char **argv) {
@@ -71,6 +77,7 @@ int main(int argc, char **argv) {
     alarm(20);
     std::ifstream in(argv[2],std::ios::binary);
     assert(in.read(reinterpret_cast<char *>(flash.data),sizeof flash.data));
+    engine.storage.corrupt = !strcmp(argv[3],"staged-corrupt");
     flash.arm = strcmp(argv[3],"locked");
     flash.corrupt = !strcmp(argv[3],"corrupt");
     SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());

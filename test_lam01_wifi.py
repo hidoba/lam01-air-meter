@@ -99,6 +99,15 @@ class TestService(unittest.TestCase):
         self.assertEqual(self.digest,up.sha(target))
         self.assertEqual(self.erased,addresses)
 
+    def test_staged_corruption(self):
+        target = up.V1.read_bytes()
+        with self.service('staged-corrupt') as dev:
+            self.snapshot(dev)
+            with self.assertRaisesRegex(RuntimeError,'failed to verify'):
+                dev.program(self.stock, target, up.changes(self.stock,target))
+        self.assertEqual(self.digest,up.FACTORY)
+        self.assertFalse(self.erased)
+
     def test_abort(self):
         for case in ('short', 'bad-target', 'wrong-source', 'no-commit', 'locked', 'no-reads'):
             with self.subTest(case=case), self.service(case) as dev:

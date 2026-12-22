@@ -30,7 +30,7 @@ inline int indexOf(unsigned a, bool full = false) {
 template<class Flash, class Link, class Hash, class Storage>
 struct Service {
     alignas(4) uint8_t staged[count][block], buf[block], replacement[block];
-    uint8_t source[32], target[32];
+    uint8_t source[32], target[32], verified[fullCount][32];
     Storage storage;
     bool full = false;
 
@@ -47,7 +47,11 @@ struct Service {
             if (!flash.read(a, buf) || !live.add(buf, block)) return false;
             if (before) {
                 const int i = indexOf(a, full);
-                if (i >= 0 && !stagedRead(i)) return false;
+                if (i >= 0) {
+                    Hash sector;
+                    if (!stagedRead(i) || !sector.add(replacement,block)
+                        || !sector.finish(verified[i])) return false;
+                }
                 if (!next.add(i < 0 ? buf : replacement, block)) return false;
             }
         }
@@ -59,7 +63,10 @@ struct Service {
         const unsigned n = full ? fullCount : count;
         for (unsigned i = 0; i < n; ++i) {
             const unsigned a = slot(i, full);
-            if (!stagedRead(i) || !flash.read(a, buf)) return false;
+            Hash sector;
+            uint8_t digest[32];
+            if (!stagedRead(i) || !sector.add(replacement,block) || !sector.finish(digest)
+                || memcmp(digest,verified[i],32) || !flash.read(a, buf)) return false;
             if (!memcmp(buf, replacement, block)) continue;
             if (!flash.replace(a, replacement, buf) || !flash.read(a, buf)
                 || memcmp(buf, replacement, block)) return false;

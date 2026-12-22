@@ -133,19 +133,24 @@ void add(Screen*s,Sample q){
         }
         Sample prev=s->ring[s->count%CAP];
         unsigned elapsed=q.clock-prev.clock,limit=61+s->missed*6;
-        if(s->stale||(!s->fullclock&&s->polls>=60&&q.clock==s->minute)){
+        // A dated clock may repeat once. If it stays stuck, use elapsed
+        // poll time until the next real timestamp.
+        if(s->stale||(s->polls>=(s->fullclock?2u:60u)&&q.clock==s->minute)){
             if(s->stale&&!s->missed)s->anchor=s->count;
             unsigned n=s->stale?s->missed++:s->polls;
-            if(!s->fullclock)s->polls++;
+            s->polls++;
             elapsed=(n+1)*60/s->rate-n*60/s->rate;
             q.clock=prev.clock+elapsed;
             if(!s->fullclock)q.clock%=86400;
-        }else if(!s->fullclock){
+        }else if(s->fullclock){
+            s->polls=q.clock==s->minute?2:1;
+            s->minute=q.clock;
+        }else{
             if(q.clock!=s->minute){
                 int next=(s->minute+60)%86400==q.clock;
                 elapsed=(q.clock+86400-prev.clock)%86400;
                 if(next&&!s->aligned&&!s->missed)elapsed=1;
-                if(s->polls-s->missed>60)elapsed=CAP; // stalled RTC resumed
+                if((!next&&!s->missed)||s->polls-s->missed>60)elapsed=CAP;
                 if(next&&s->aligned&&s->missed<=2&&s->polls>=10&&s->polls<=60)
                     s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
