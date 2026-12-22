@@ -48,5 +48,15 @@ with sync_playwright() as pw:
     }''')
     assert page.evaluate("$('#status').textContent==='Last sync' && $('#clock').textContent===time(10000,true)")
     assert page.evaluate("$('#caption').textContent.includes('Server offline')")
+    page.evaluate("""async ()=>{
+        span=86400;now=end=100000;cursor=13601;
+        rows=[13601,13606,99999].map(t=>[t,5,700,.05,5,8]);
+        draw();
+        window.fetch=async()=>({ok:true,json:async()=>({
+            now:100005,online:false,revision,rows:[]
+        })});
+        await refresh();
+    }""")
+    assert page.evaluate('cursor===13606 && end===100000 && shown.length===2')
     browser.close()
     print('Empty chart and round-trip drag passed')

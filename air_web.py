@@ -73,6 +73,9 @@ class History:
         self.lock = threading.Lock()
         self.connected = False
         self.last_poll = None
+        # A single collector retries failed transactions in acquisition order.
+        # Bound memory to one day of polls even if storage stays unavailable.
+        self.pending = collections.deque(maxlen=DAY // INTERVAL + 1)
         self.revision = time.time_ns()
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), mac BLOB NOT NULL)")
@@ -112,15 +115,20 @@ class History:
             self.rows.append(row)
             self.last_poll = tick
             self.connected = True
+        if len(self.pending) == self.pending.maxlen:
+            print("Storage backlog full. Dropping oldest unsaved reading.", flush=True)
+        self.pending.append(row)
         try:
             with db:
                 # Keep the old value when a wall-clock correction reuses a
                 # second. The UI shows the latest poll for each timestamp.
-                db.execute("INSERT INTO superseded SELECT * FROM samples WHERE t=?", (now,))
-                db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
+                for pending in self.pending:
+                    db.execute("INSERT INTO superseded SELECT * FROM samples WHERE t=?", (pending[0],))
+                    db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", pending)
                 if tick - self.stable_since >= CLOCK_GRACE:
                     db.execute("DELETE FROM superseded WHERE t < ?", (now - DAY,))
                     db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
+            self.pending.clear()
             if self.revisit is not None and now >= self.revisit:
                 with self.lock:
                     self._reload(db, now)

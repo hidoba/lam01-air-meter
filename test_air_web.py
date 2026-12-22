@@ -156,6 +156,25 @@ class WebTests(unittest.TestCase):
                 h._record(db, (clock.return_value, *values))
                 self.assertFalse(db.execute('SELECT 1 FROM samples WHERE t=?',(now,)).fetchone())
 
+    def test_retry_before_clock_reload(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1100) as clock:
+            path=Path(tmp)/'history.sqlite'
+            h=web.History(path)
+            with sqlite3.connect(path) as db:
+                h._record(db,(1100,8,710,.04,5,11))
+                clock.return_value=1000
+                db.execute("""CREATE TEMP TRIGGER fail BEFORE INSERT ON samples
+                           BEGIN SELECT RAISE(ABORT,'storage unavailable'); END""")
+                h._record(db,(1000,9,715,.05,6,12))
+                self.assertEqual(len(h.pending),1)
+                self.assertEqual(h.home_assistant()['pm25'],9)
+                db.execute('DROP TRIGGER fail')
+                clock.return_value=1005
+                h._record(db,(1005,10,720,.06,7,13))
+                self.assertFalse(h.pending)
+            for history in (h,web.History(path)):
+                self.assertEqual([r[:2] for r in history.snapshot(0)['rows']],[(1000,9),(1005,10)])
+
     def test_rollback_collision(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time') as clock:
             path = Path(tmp)/"test.sqlite"

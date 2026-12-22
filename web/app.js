@@ -119,6 +119,8 @@ function nearestIndex(t){
 function draw(){
   stop=end??now;start=stop-span;
   shown=rows.filter(r=>r[0]>=start&&r[0]<=stop);
+  // Keep the inspection near its original time as the retention window rolls.
+  if(cursor!=null)cursor=shown.length?shown[nearestIndex(cursor)][0]:null;
   const selected=cursor==null?((online||end!=null)?shown.at(-1):null):
     shown[nearestIndex(cursor)];
   for(const p of panels)plot(p,selected);
@@ -212,7 +214,6 @@ async function refresh(){
       if(!rows.length||end<rows[0][0])cursor=end=drag=null;
       else{
         end=Math.min(end,now);
-        if(cursor!=null&&(cursor<rows[0][0]||cursor>end))cursor=null;
       }
     }
     synced=true;serverDown=false;
