@@ -142,13 +142,15 @@ class History:
             meter.device = None
             meter.mac = saved[0]
         values = meter.read()
-        # Pin the first authenticated meter across restarts, including
-        # concurrent servers starting against the same SQLite file.
-        with db:
-            db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (bytes(meter.mac),))
-            if db.execute("SELECT mac FROM identity WHERE id=1").fetchone()[0] != bytes(meter.mac):
-                raise ValueError("Meter identity changed")
-        self._record(db, (int(time.time()), *values))
+        row = (int(time.time()), *values)
+        if saved is None:
+            # Atomically pin the first device even with concurrent collectors.
+            with db:
+                db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (bytes(meter.mac),))
+                saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
+        if saved[0] != bytes(meter.mac):
+            raise ValueError("Meter identity changed")
+        self._record(db, row)
 
     def collect(self, meter):
         db = sqlite3.connect(self.path)

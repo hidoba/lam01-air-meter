@@ -113,6 +113,26 @@ class WebTests(unittest.TestCase):
                 h._poll(db, meter)
                 self.assertTrue(h.home_assistant()['online'])
 
+    def test_pinned_poll_during_write_contention(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:
+            path=Path(tmp)/'history.sqlite'
+            h=web.History(path)
+            meter=web.Meter('192.0.2.1')
+            meter.mac=b'123456'
+            meter.read=lambda: web.decode(reply())
+            with sqlite3.connect(path,timeout=0) as db, sqlite3.connect(path) as other:
+                h._poll(db,meter)
+                other.execute("BEGIN IMMEDIATE")
+                clock.return_value=1005
+                h._poll(db,meter)
+                self.assertEqual(h.home_assistant()['time'],1005)
+                self.assertEqual(len(h.pending),1)
+                other.rollback()
+                clock.return_value=1010
+                h._poll(db,meter)
+                self.assertFalse(h.pending)
+            self.assertEqual([r[0] for r in web.History(path).snapshot(0)['rows']],[1000,1005,1010])
+
     def test_clock_recovery(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time') as clock:
             path = Path(tmp)/"test.sqlite"

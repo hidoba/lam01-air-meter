@@ -12,18 +12,17 @@ Compare your board with the [connector photos](docs/hardware/README.md#service-c
 
 Use one NanoDAP with OpenOCD 0.12 and access to its HID device. Run `lsusb -d 0d28:0204` to check for the probe. If Linux denies access, check your distribution's OpenOCD USB permissions. The [SWD configuration](uart/swd.cfg) checks the chip ID, protection status and capacity. **Stop if any check fails.** Changing read protection can erase the original firmware.
 
+Use the [read-only backup helper](stm32_read.py). Substitute the probe's `iSerial` from `lsusb -v -d 0d28:0204` in the same shell.
+
 ```bash
-umask 077
-mkdir lam01-backup
-openocd -f uart/swd.cfg -c 'init; lam01_check; shutdown'
+export LAM01_DAP_SERIAL='your-probe-serial'
+python3 stm32_read.py
 ```
 
-Look for `LAM01_CHECK_OK` and 128 KiB. Read the entire main flash twice, including the final settings and history pages. The two commands start separate sessions. Use a fresh directory to prevent overwriting earlier reads.
+Look for `LAM01_CHECK_OK` and 128 KiB. Read the entire main flash twice, including the final settings and history pages. The helper uses separate OpenOCD sessions in private temporary directories. It compares both reads before saving them, verifies the saved copies and refuses to overwrite an existing backup or manifest.
 
 ```bash
-openocd -f uart/swd.cfg -c 'init; lam01_check; dump_image lam01-backup/stm32f071-a.bin 0x08000000 0x20000; shutdown'
-openocd -f uart/swd.cfg -c 'init; lam01_check; dump_image lam01-backup/stm32f071-b.bin 0x08000000 0x20000; shutdown'
-cmp lam01-backup/stm32f071-{a,b}.bin && sha256sum lam01-backup/stm32f071-{a,b}.bin
+python3 stm32_read.py --backup && (cd lam01-backup && sha256sum --check STM32-SHA256SUMS)
 ```
 
 Both values must match the supported STM32 SHA-256 below. If they differ, **stop here with the NOR still on the board**. Keep the original data for investigation. The build checks whole images, including unit-specific settings.
