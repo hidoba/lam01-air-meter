@@ -231,6 +231,12 @@ static void check_cadence(void){
     s.stale=0;q.clock=stamp0+120;q.v[PM]=12;add(&s,q);
     assert(s.count==start+120&&s.ring[start].v[PM]==3);
     for(unsigned n=start+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
+    start=s.count;stamp0=q.clock;
+    s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
+    for(int i=0;i<900;i++){q.clock++;add(&s,q);}
+    s.stale=0;q.clock=stamp0+2703;q.v[PM]=7;add(&s,q);
+    assert(s.count==start+2703&&s.ring[start].v[PM]==12&&!s.missed);
+    for(unsigned n=start+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
     init(&s);
 }
 static void check_jumps(void){

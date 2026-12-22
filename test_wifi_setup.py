@@ -55,5 +55,23 @@ class SetupTests(unittest.TestCase):
         udp.sendto.assert_not_called()
 
 
+    @patch("builtins.print", lambda *args: None)
+    @patch("socket.socket")
+    @patch("fcntl.ioctl", return_value=bytes(24))
+    def test_roam_during_delay_or_after_send(self, ioctl, sock):
+        udp = sock.return_value.__enter__.return_value
+        for after in (0, 1):
+            udp.reset_mock()
+            association = ["same"]
+            def roam(*args):
+                association[0] = "changed"
+            udp.sendto.side_effect = roam
+            with (patch.dict(send.__globals__, link=lambda d: association[0]),
+                  patch("time.sleep", side_effect=None if after else roam),
+                  self.assertRaisesRegex(ValueError, "changed")):
+                send("wlan0", "same", [(1000, "224.0.0.251", bytes(20))]*3)
+            self.assertEqual(udp.sendto.call_count, after)
+
+
 if __name__ == "__main__":
     unittest.main()

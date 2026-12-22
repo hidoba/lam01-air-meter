@@ -157,13 +157,20 @@ void add(Screen*s,Sample q){
                 elapsed=s->polls>=60?1:q.clock-prev.clock;
             }
             s->polls++;
+        }else if(s->stale){
+            s->missed++;
         }
         // A dated duplicate replaces its earlier value. A normal 2–3 s
         // interval is not a missed poll. A failed poll already has MISS.
+        // Each missed dated poll advanced one second. Allow up to three
+        // additional seconds per miss when reconciling the returning RTC.
+        unsigned limit=61;
+        if(s->fullclock&&!s->stale){
+            limit+=s->missed*3;
+            s->missed=0;
+        }
         if(!elapsed){replace_latest(s,q);return;}
-        // Missed polls advanced only one second each. A returning dated
-        // reply can fill the rest of the outage without shifting history.
-        if(elapsed>61&&!(s->fullclock&&prev.v[PM]==MISS&&elapsed<1800)){
+        if(elapsed>limit||elapsed>=CAP){
             // A discontinuous clock (e.g. DST) cannot share the same
             // seconds axis. Start a new segment at the corrected time.
             s->count=s->cursor=s->history=s->dragging=0;

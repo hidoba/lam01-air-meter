@@ -78,9 +78,7 @@ def send(device, original, schedule):
         sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 0)
         print("Sending for up to 60 seconds. Press Ctrl-C as soon as the meter joins.")
         start = time.monotonic()
-        for index, (us, dest, payload) in enumerate(schedule):
-            if index % 180 == 0 and link(device) != original:
-                raise ValueError("Wi-Fi changed. Stopping.")
+        for us, dest, payload in schedule:
             if (
                 dest not in ("224.0.0.251", "255.255.255.255")
                 or not 1 <= len(payload) <= 1500
@@ -88,6 +86,9 @@ def send(device, original, schedule):
             ):
                 raise ValueError("Unexpected packet. Stopping.")
             time.sleep(max(0, start + us / 1e6 - time.monotonic()))
+            # Recheck after the scheduled delay and before each datagram.
+            if link(device) != original:
+                raise ValueError("Wi-Fi changed. Stopping.")
             if time.monotonic() - start >= 60:
                 break
             sock.sendto(payload, (dest, 15000))

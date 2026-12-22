@@ -177,14 +177,19 @@ $('#export').onclick=()=>{
   a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 };
+async function readings(since,version){
+  const res=await fetch('/api/readings?since='+since+version,{signal:AbortSignal.timeout(6000)});
+  if(!res.ok)throw Error();
+  return res.json();
+}
 async function refresh(){
   try{
     const since=rows.at(-1)?.[0]??0;
     const version=revision?'&revision='+encodeURIComponent(revision):'';
-    const res=await fetch('/api/readings?since='+since+version,{signal:AbortSignal.timeout(6000)});
-    if(!res.ok)throw Error();
-    const data=await res.json();
-    if(data.now<since||data.revision!==revision)rows=[];
+    let data=await readings(since,version);
+    const rollback=data.now<since;
+    if(rollback&&data.revision===revision)data=await readings(0,'');
+    if(rollback||data.revision!==revision)rows=[];
     revision=data.revision;
     now=data.now;online=data.online;
     rows=rows.concat(data.rows).filter(r=>r[0]>now-86400&&r[0]<=now);
