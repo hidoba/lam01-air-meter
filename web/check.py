@@ -18,7 +18,7 @@ def respond(route):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
-    page = browser.new_page()
+    page = browser.new_page(timezone_id="Europe/Berlin")
     page.route('**/*', respond)
     page.goto('http://localhost/')
     page.wait_for_function('rows.length===2')
@@ -35,5 +35,11 @@ with sync_playwright() as pw:
     page.mouse.move(x, y)
     page.mouse.up()
     assert page.evaluate('!shown.length && cursor===null && end===null')
+    for day in ('2026-03-29','2026-10-25'):
+        labels = page.evaluate("""day=>{
+            const noon=Date.parse(day+'T12:00:00')/1000;
+            return [...ticks(noon-86400,noon,14400)].map(t=>time(t));
+        }""", day)
+        assert labels.count('00:00')==1 and all(int(t[:2])%4==0 for t in labels)
     browser.close()
     print('Empty chart and round-trip drag passed')

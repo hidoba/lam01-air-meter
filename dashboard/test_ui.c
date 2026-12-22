@@ -339,11 +339,27 @@ static void check_stalled_recovery(void){
         Sample q={dated?stamp(2026,1,1,12,0,0):43200,{17,700,5},0,0,0};
         add(&s,q);
         s.stale=1;q.v[PM]=MISS;
-        for(int i=0;i<30;i++)add(&s,q);
+        for(int i=0;i<(dated?30:60);i++)add(&s,q);
         unsigned provisional=s.count;
         s.stale=0;q.v[PM]=8;add(&s,q);add(&s,q);
         assert(s.count>provisional&&s.ring[1].v[PM]==17);
         for(unsigned n=4;n<=provisional;n++)assert(s.ring[n].v[PM]==MISS);
+    }
+    for(unsigned missing=26;missing<=58;missing++){
+        init(&s);s.clock_fixed=1;
+        Sample q={0,{17,700,5},0,0,0};
+        for(int m=0;m<60;m++){
+            q.clock=m*60;
+            for(int i=0;i<23;i++)add(&s,q);
+        }
+        q.clock=3600;add(&s,q);
+        unsigned anchor=s.count;
+        s.stale=1;q.v[PM]=MISS;
+        for(unsigned i=0;i<missing;i++)add(&s,q);
+        s.stale=0;q.v[PM]=8;add(&s,q);
+        q.clock=3660;add(&s,q);
+        assert(s.count==anchor+60&&s.ring[anchor].v[PM]==17);
+        assert(s.ring[anchor+58].v[PM]==MISS&&s.ring[anchor+59].v[PM]==8);
     }
     init(&s);s.clock_fixed=1;
     Sample sample={0,{1,700,5},0,0,0};
@@ -386,6 +402,17 @@ static void check_jumps(void){
             assert(!s.history&&!s.cursor&&!s.dragging&&s.batches[0][PM].last==5*PLOT_SCALE);
         }
     }
+}
+static void check_gap_column(void){
+    init(&s);s.window=4;
+    for(int i=0;i<=200;i++){
+        Sample q={i,{1,700,i<70?1:i<100?MISS:11},0,0,0};
+        add(&s,q);
+    }
+    draw(&s);
+    assert(s.columns[430].gap&&s.columns[430].low==PLOT_SCALE&&s.columns[430].high==11*PLOT_SCALE);
+    for(int y=394;y<=396;y++)assert(pixel(484,y)!=0xffdc79&&pixel(484,y)!=0x69f7b7);
+    init(&s);
 }
 static void check_axes(void){
     const int steps[]={15,300,600,3600,14400};
@@ -550,7 +577,7 @@ int main(int argc,char**argv){
     check_clipped();check_averages();check_cadence();check_stalled_recovery();check_jumps();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
-    check_axes();
+    check_gap_column();check_axes();
     check_density(0);
     init(&s);if(assets)artwork_attach(&s,assets);
     check_scale_and_motion(argc>2);

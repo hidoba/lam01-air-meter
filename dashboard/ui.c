@@ -129,8 +129,10 @@ void add(Screen*s,Sample q){
     if(s->clock_fixed&&s->count){
         // A missing reply has no RTC. Age the chart at the estimated rate
         // until we can replace the provisional gap with its measured length.
+        // HH:MM still bounds a minute even after a change in poll rate.
+        // Only 60 polls exhaust its slots. Estimated seconds are provisional.
         int stalled=!s->stale&&q.clock==s->minute&&(s->fullclock?(s->polls>=2||s->missed>2):
-            s->polls>=60||(s->missed>=30&&s->count-s->anchor>=60));
+            s->polls>=60);
         if(!s->stale&&!stalled&&s->missed&&s->anchor>=s->first){
             s->count=s->anchor;
             for(unsigned n=max(s->first,s->count-s->count%SAMPLE_BATCH);n<=s->count;n++)add_batch(s,n);
@@ -655,8 +657,16 @@ static void chart(Screen*s,int row){
         int xx=X+column;
         int peak=b->high,trough=b->low,entry=b->first,last=b->last,gap=b->gap;
         if(last<0){if(gap)connected=0;continue;}
+        // A wide column can contain disjoint runs. Mark its extremes
+        // separately so no line or area fill bridges the missing period.
+        if(gap){
+            rect(s,xx,trace_y(row,peak,floor,ceiling,good,bad),1,1,pal[plot_grade(row,peak)]);
+            rect(s,xx,trace_y(row,trough,floor,ceiling,good,bad),1,1,pal[plot_grade(row,trough)]);
+            connected=0;
+            continue;
+        }
         int start_y=trace_y(row,entry,floor,ceiling,good,bad);
-        if(connected&&!gap&&xx>px){
+        if(connected&&xx>px){
             int yy=py;
             for(int x=px+1;x<xx;x++){
                 int z=py+(start_y-py)*(x-px)/(xx-px);
@@ -667,7 +677,7 @@ static void chart(Screen*s,int row){
         }
         py=trace_y(row,last,floor,ceiling,good,bad);
         trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,floor,ceiling,top,h),map_y(trough,floor,ceiling,top,h),plot_grade(row,peak));
-        px=xx;previous=last;connected=!gap;
+        px=xx;previous=last;connected=1;
     }
     const Sample*q=selected(s);
     if(q&&q->v[row]!=MISS){

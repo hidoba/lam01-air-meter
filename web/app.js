@@ -23,6 +23,12 @@ const panels = [['PM2.5','µg/m³',5,15,0],['CO₂','ppm',800,1500,400],['HCHO',
 let now=Date.now()/1000|0, online=false, rows=[], span=300, end=null, cursor=null, drag=null;
 let shown=[], start, stop, revision=null;
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
+// Use local wall time at each boundary, including both sides of a DST change.
+function* ticks(from,to,step){
+  for(let t=Math.ceil(from/60)*60;t<=to;t+=60){
+    if((t-date(t).getTimezoneOffset()*60)%step===0)yield t;
+  }
+}
 function plot(p,selected){
   const {el,c,low,high,base,idx,fmt,grade}=p;
   const val=selected?.[idx], level=grade(val);
@@ -55,9 +61,8 @@ function plot(p,selected){
   }
   let step=({300:60,3600:600,21600:3600,86400:14400})[span];
   if(w<470)step*=2;
-  const zone=date(stop).getTimezoneOffset()*60;
   let last=-100;
-  for(let t=Math.ceil((start-zone)/step)*step+zone;t<=stop;t+=step){
+  for(const t of ticks(start,stop,step)){
     const midnight=time(t)==='00:00',xx=x(t);
     ctx.setLineDash(midnight?[3,4]:[]);
     line(xx,top,xx,b,midnight?'#9697c6':'#313156');
