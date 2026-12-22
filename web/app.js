@@ -146,7 +146,7 @@ ranges.forEach(btn=>btn.onclick=()=>{span=+btn.value;cursor=null;move(stop)});
 for(const p of panels){
   const {c}=p;
   c.onpointerdown=e=>{
-    if(!shown.length)return;
+    if(!rows.length)return;
     c.setPointerCapture(e.pointerId);drag={x:e.clientX,stop};
   };
   c.onpointermove=e=>{
@@ -156,7 +156,7 @@ for(const p of panels){
   };
   c.onpointercancel=()=>{drag=null};
   c.onpointerup=e=>{
-    if(drag&&!drag.moved){
+    if(drag&&!drag.moved&&shown.length){
       end=stop;cursor=start+span*clamp((e.clientX-c.getBoundingClientRect().left-p.px)/p.width,0,1);
       draw();
     }

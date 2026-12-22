@@ -29,6 +29,8 @@ proc lam01.bus {op addr width args} {
         if {$pending ne [lindex [lindex $frames 0] 1]} {error "first frame missing"}
         set active 2
         set reply 0x414c
+    } elseif {$addr == 0x20002004 && $data == 0} {
+        echo DISARMED
     } elseif {$addr == 0x20002010 && $data == 0} {
         set reply 0
     } elseif {$addr == 0x20002024} {
@@ -43,7 +45,7 @@ proc lam01.bus {op addr width args} {
 }
 """
 
-def simulate(tx, corrupt=False, bad_readback=False):
+def simulate(tx, corrupt=False, bad_readback=False, cancel=False):
     image=L.MCU.read_bytes()
     text=MOCK
     if bad_readback:
@@ -73,10 +75,15 @@ def simulate(tx, corrupt=False, bad_readback=False):
         else:
             text='proc echo {s} {puts $s}\nproc sleep {ms} {}\n'+text
             cmd=['tclsh',f]
+        if cancel:
+            (Path(folder)/'cancel').touch()
+            text=text.replace('set active 2','set active 0')
         f.write_text(text)
         result=subprocess.run(cmd,cwd=folder,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                               timeout=30,text=True)
-    if bad_readback:
+    if cancel:
+        assert 'DISARMED' in result.stdout.splitlines() and 'standby request cancelled' in result.stdout,result.stdout[:500]
+    elif bad_readback:
         assert 'Armed.' not in result.stdout and 'initial frame readback failed' in result.stdout,result.stdout[:500]
     elif corrupt:
         assert 'Armed.' not in result.stdout and 'installed bridge differs' in result.stdout,result.stdout[:500]
@@ -84,6 +91,7 @@ def simulate(tx, corrupt=False, bad_readback=False):
         assert not result.returncode and 'COMPLETE' in result.stdout.splitlines(),result.stdout[:500]
 
 if __name__=='__main__':
+    simulate(list(L.transactions(None,False)),cancel=True)
     simulate(list(L.transactions(None,False)),True)
     simulate(list(L.transactions(None,False)),bad_readback=True)
     simulate(list(L.transactions(None,False)))

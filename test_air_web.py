@@ -110,6 +110,19 @@ class WebTests(unittest.TestCase):
                 h._record(db, (clock.return_value, *values))
                 self.assertFalse(db.execute('SELECT 1 FROM samples WHERE t=?',(now,)).fetchone())
 
+    def test_rollback_collision(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time') as clock:
+            path = Path(tmp)/"test.sqlite"
+            clock.return_value = 1000
+            h = web.History(path)
+            with sqlite3.connect(path) as db:
+                for t, pm in [(1000, 9), (1005, 10), (1000, 11), (1010, 12)]:
+                    clock.return_value = t
+                    h._record(db, (t, pm, 800, .05, 0, 0))
+                self.assertEqual(list(db.execute("SELECT t,pm25 FROM superseded")), [(1000, 9)])
+                self.assertEqual([r[:2] for r in web.History(path).snapshot(0)['rows']],
+                                 [(1000, 11), (1005, 10), (1010, 12)])
+
     def test_replaced_reading(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000):
             path = Path(tmp)/"test.sqlite"

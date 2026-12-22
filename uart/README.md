@@ -64,6 +64,8 @@ Find the NanoDAP’s USB `iSerial` with `lsusb -v -d 0d28:0204`. Replace the pla
 export LAM01_DAP_SERIAL='YOUR_NANODAP_USB_SERIAL'
 ```
 
+If you cancel with Ctrl-C at the power-button prompt, keep the probe connected while OpenOCD clears the request in standby. A probe disconnect or forced process termination can leave a request armed. In that case the next boot may briefly enter the receiver before its timeout. Do not interrupt a write.
+
 Start each online command with the STM32 running in powered standby and the screen off. Press the meter power button **once**, only when prompted. The display can remain dark for about two minutes while data is transferred. Leave the power, button and probe alone until the command finishes. Look for `Receiver answered` and hexadecimal acknowledgment numbers. The receiver checks the package at `6000`. Wait for the final `UART completed` message. The receiver runs at boot and continues to the dashboard afterward. Once the dashboard is back, use one normal long press to return to standby before the next online command. Run the commands below **one at a time**.
 
 ```bash

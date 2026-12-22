@@ -21,6 +21,10 @@ proc wait_boot {first} {
     lam01.bus write_memory 0x20002004 32 {0x31414d41}
     echo "LAM01: Armed. Press the meter power button now."
     for {set i 0} {$i < 12000} {incr i} {
+        if {[file exists cancel]} {
+            lam01.bus write_memory 0x20002004 32 {0}
+            error "LAM01: standby request cancelled"
+        }
         if {[peek 0x20002010] == 0x414c && [peek 0x20002008] == 2} {echo "LAM01: Receiver answered.";return}
         sleep 5
     }
@@ -28,6 +32,7 @@ proc wait_boot {first} {
     error "LAM01: boot receiver did not answer"
 }
 proc send_frame {length words expected} {
+    if {[file exists cancel]} {error "LAM01: transfer cancelled"}
     if {[peek 0x20002008] != 2 || [peek 0x2000200c] != 0} {error "LAM01: bridge not ready"}
     if {$length > 260 || [llength $words] > 65} {error "LAM01: oversized frame"}
     lam01.bus write_memory 0x20002010 32 {0}

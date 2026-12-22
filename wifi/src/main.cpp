@@ -176,6 +176,14 @@ struct Staging {
 
 static lam::Service<Flash, TLS, Hash, Staging> programmer;
 static Flash chip;
+static void stopService() {
+    if (enabled) server.stop();
+    enabled = false;
+    SPI.endTransaction();
+    SPI.end();
+    for (int pin : {CS, CLK_PIN, MOSI_PIN, MISO_PIN}) pinMode(pin, INPUT);
+    WiFi.mode(WIFI_OFF);
+}
 void setup() {
     Serial.begin(115200);
     pinMode(ENABLE_N, INPUT_PULLUP);
@@ -188,7 +196,7 @@ void setup() {
     digitalWrite(CS, HIGH);
     SPI.begin(CLK_PIN, MISO_PIN, MOSI_PIN, CS);
     SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
-    if (!chip.ready()) return;
+    if (!chip.ready()) return stopService();
     WiFi.persistent(false);
     if (JOIN_NETWORK) {
         WiFi.mode(WIFI_STA);
@@ -197,16 +205,17 @@ void setup() {
         uint32_t started = millis();
         while (WiFi.status()!=WL_CONNECTED && millis()-started<25000 && Flash::service()) delay(100);
         if (!Flash::service() || WiFi.status()!=WL_CONNECTED) {
-            WiFi.mode(WIFI_OFF);
+            stopService();
             Serial.println("Could not join configured network.");
             return;
         }
         address = WiFi.localIP();
     } else {
         WiFi.mode(WIFI_AP);
-        if (!WiFi.softAP(SSID,PASSWORD,1,0,1)) return;
+        if (!WiFi.softAP(SSID,PASSWORD,1,0,1)) return stopService();
         address = WiFi.softAPIP();
     }
+    if (!Flash::service()) return stopService();
     Serial.print("LAM01 service address: ");
     Serial.println(address);
     server.begin();
@@ -215,14 +224,7 @@ void setup() {
 void loop() {
     delay(5);
     if (!enabled) return;
-    if (!Flash::service()) {
-        server.stop();
-        WiFi.mode(WIFI_OFF);
-        SPI.endTransaction();
-        SPI.end();
-        enabled = false;
-        return;
-    }
+    if (!Flash::service()) return stopService();
     if (JOIN_NETWORK && WiFi.status()!=WL_CONNECTED) return;
     if (JOIN_NETWORK && address!=WiFi.localIP()) {
         address=WiFi.localIP();Serial.print("LAM01 service address: ");Serial.println(address);

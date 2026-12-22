@@ -74,6 +74,8 @@ class History:
         self.rows = collections.deque(maxlen=DAY // INTERVAL + 1)
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
+            db.execute("CREATE TABLE IF NOT EXISTS superseded (t INTEGER, pm25, co2, hcho, pm1, pm10)")
+            db.execute("CREATE INDEX IF NOT EXISTS superseded_time ON superseded(t)")
             now = int(time.time())
             self.stable_since = time.monotonic()
             self.clock_offset = now - self.stable_since
@@ -108,8 +110,12 @@ class History:
             self.connected = True
         try:
             with db:
+                # Keep the old value when a wall-clock correction reuses a
+                # second. The UI shows the latest poll for each timestamp.
+                db.execute("INSERT INTO superseded SELECT * FROM samples WHERE t=?", (now,))
                 db.execute("INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?,?)", row)
                 if tick - self.stable_since >= CLOCK_GRACE:
+                    db.execute("DELETE FROM superseded WHERE t < ?", (now - DAY,))
                     db.execute("DELETE FROM samples WHERE t < ?", (now - DAY,))
             if self.revisit is not None and now >= self.revisit:
                 with self.lock:

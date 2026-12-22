@@ -233,7 +233,7 @@ def swd(tx):
         # Never echo the Tcl payload or a dump of target memory to the console.
         log=Path(folder)/'openocd.log'
         with log.open('wb') as output, subprocess.Popen(cmd,cwd=folder,env=env,
-                stdout=output,stderr=subprocess.STDOUT) as proc:
+                stdout=output,stderr=subprocess.STDOUT,start_new_session=True) as proc:
             try:
                 begin=time.monotonic()
                 offset=0
@@ -249,7 +249,13 @@ def swd(tx):
                     time.sleep(0.1)
             finally:
                 if proc.poll() is None:
-                    proc.kill()
+                    # Ctrl-C goes to the host only. Give OpenOCD time to
+                    # clear the standby flag before closing the adapter.
+                    (Path(folder)/'cancel').touch()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
         lines=log.read_text(errors='replace').splitlines()
         if proc.returncode or 'LAM01_UART_OK' not in lines or any('Error :' in x for x in lines):
             raise RuntimeError('SWD bridge failed. '+ '\n'.join(x[:140] for x in lines
