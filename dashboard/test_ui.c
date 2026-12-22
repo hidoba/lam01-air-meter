@@ -83,6 +83,19 @@ static void check_scale_and_motion(int preview){
         assert(pixel(485,y)==color[i]&&pixel(350,y)==color[i]);
     }
 }
+static void check_clipped(void){
+    for(int spike=200;spike<=400;spike+=200){
+        init(&s);s.window=0;
+        Sample q={0,{1,600,4},1,2,0};
+        for(int i=0;i<60;i++){
+            q.v[PM]=i==50?spike:1;
+            add(&s,q);
+        }
+        draw(&s);
+        // Inspect between the original spike marker and the live dot.
+        assert(pixel(450,57)==(spike==200?0xffdc79:0xff586d));
+    }
+}
 static void check_averages(void){
     init(&s);
     for(int i=1;i<=80;i++){
@@ -397,7 +410,7 @@ int main(int argc,char**argv){
     assert(stamp(2024,2,29,23,59,59)+1==stamp(2024,3,1,0,0,0));
     assert(!stamp(2026,2,29,0,0,0)&&!stamp(2100,1,1,0,0,0));
     assert(stamp(2020,1,1,0,0,0)==631152000u);
-    check_averages();check_cadence();check_jumps();
+    check_clipped();check_averages();check_cadence();check_jumps();
     u8 *assets=argc>1&&strcmp(argv[1],"-")?load(argv[1]):NULL;
     init(&s);if(assets)artwork_attach(&s,assets);
     check_axes();

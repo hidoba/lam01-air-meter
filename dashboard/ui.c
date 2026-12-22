@@ -499,13 +499,13 @@ static int trace_y(int row,int v,int floor,int ceiling,int good,int bad){
     if(band==2)return max(top,min(y,bad-1));
     return max(bad,min(y,good-1));
 }
-static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad,int low,int high){
+static void trace_column(Screen*s,int x,int a,int b,int y,int h,int good,int bad,int low,int high,int grade_at_top){
     int peak=min(a,b),trough=max(a,b);
     int first=max(y,min(low,peak-1));
     int end=min(y+h,max(high,trough+1));
     u8*p=pos(s,x,first);
     for(int j=first;j<=end;j++,p-=W*3){
-        u32 color=line_colors[j>=good?0:j>=bad?1:2];
+        u32 color=line_colors[j==y?grade_at_top:j>=good?0:j>=bad?1:2];
         if(j>=peak-1&&j<=trough+1)paint(p,color);
         else paint(p,mix(p[0]|(p[1]<<8)|(p[2]<<16),color,113));
     }
@@ -610,7 +610,7 @@ static void chart(Screen*s,int row){
     // on opposite sides even when integer scaling maps both to one pixel.
     if(row==CO2)bad++;
     int ceiling=hi*PLOT_SCALE,floor=lo*PLOT_SCALE;
-    int px=0,py=0,connected=0;
+    int px=0,py=0,connected=0,previous=0;
     for(int column=0;column<=P;column++){
         const Bucket*b=&s->columns[column];
         int xx=X+column;
@@ -621,13 +621,14 @@ static void chart(Screen*s,int row){
             int yy=py;
             for(int x=px+1;x<xx;x++){
                 int z=py+(start_y-py)*(x-px)/(xx-px);
-                trace_column(s,x,yy,z,top,h,good,bad,yy,z);yy=z;
+                int v=previous+(entry-previous)*(x-px)/(xx-px);
+                trace_column(s,x,yy,z,top,h,good,bad,yy,z,plot_grade(row,v));yy=z;
             }
             start_y=yy;
         }
         py=trace_y(row,last,floor,ceiling,good,bad);
-        trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,floor,ceiling,top,h),map_y(trough,floor,ceiling,top,h));
-        px=xx;connected=!gap;
+        trace_column(s,xx,start_y,py,top,h,good,bad,map_y(peak,floor,ceiling,top,h),map_y(trough,floor,ceiling,top,h),plot_grade(row,peak));
+        px=xx;previous=last;connected=!gap;
     }
     const Sample*q=selected(s);
     if(q&&q->v[row]!=MISS){

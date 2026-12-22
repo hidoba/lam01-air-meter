@@ -70,6 +70,12 @@ class WebTests(unittest.TestCase):
         d = hello.return_value
         d.devtype, d.host, d.is_locked, d.mac = 0x4ec2, (address, 80), False, b'123456'
         d.send_packet.return_value = bytes(56)
+        d.decrypt.return_value = b"invalid"
+        with self.assertRaises(ValueError):
+            client.read()
+        self.assertIsNone(client.mac)
+        self.assertIsNone(client.device)
+        d.auth.reset_mock()
         d.decrypt.return_value = reply()
         self.assertEqual(client.read(), client.read())
         d.auth.assert_called_once()
@@ -98,12 +104,13 @@ class WebTests(unittest.TestCase):
                 web.History(path)._poll(db, web.Meter(address))
                 h = web.History(path)
                 device.mac = b'654321'
+                meter = web.Meter(address)
                 with self.assertRaisesRegex(ValueError, "identity"):
-                    h._poll(db, web.Meter(address))
+                    h._poll(db, meter)
                 self.assertFalse(h.home_assistant()['online'])
                 self.assertEqual(len(h.rows), 1)
                 device.mac = b'123456'
-                h._poll(db, web.Meter(address))
+                h._poll(db, meter)
                 self.assertTrue(h.home_assistant()['online'])
 
     def test_clock_recovery(self):

@@ -52,17 +52,19 @@ class Meter:
         self.device = self.mac = None
 
     def read(self):
-        if self.device is None:
+        d = self.device
+        if d is None:
             d = broadlink.hello(self.address, timeout=3)
             if d.devtype != 0x4ec2 or d.host[0] != self.address or d.is_locked:
                 raise ValueError("Expected an unlocked LIFAair 0x4ec2")
             if self.mac is not None and d.mac != self.mac:
                 raise ValueError("Meter identity changed")
             d.auth()
-            self.mac, self.device = d.mac, d
-        response = self.device.send_packet(0x6a, packet(2, bytes(12)))
+        response = d.send_packet(0x6a, packet(2, bytes(12)))
         exceptions.check_error(response[34:36])
-        return decode(self.device.decrypt(response[56:]))
+        values = decode(d.decrypt(response[56:]))
+        self.mac, self.device = bytes(d.mac), d
+        return values
 
 
 class History:
@@ -127,6 +129,10 @@ class History:
             print("Could not save reading. Check local storage.", flush=True)
 
     def _poll(self, db, meter):
+        saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
+        if saved and meter.mac != saved[0]:
+            meter.device = None
+            meter.mac = saved[0]
         values = meter.read()
         # Pin the first authenticated meter across restarts, including
         # concurrent servers starting against the same SQLite file.

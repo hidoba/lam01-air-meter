@@ -175,16 +175,31 @@ def transactions(packet, apply):
     yield (b'AMW1',0x6002) if apply else (b'AMX1',0x6001)
 
 
+def handshake(link):
+    # Boot output may precede the reply. Read through the last ACK byte
+    # without consuming the next frame or retriggering on a partial ACK.
+    deadline=time.monotonic()+12
+    retry=0
+    received=b''
+    while (now:=time.monotonic())<deadline:
+        if now>=retry:
+            require(link.write(b'AMU1')==4,'Incomplete trigger')
+            retry=now+0.15
+        byte=link.read(1)
+        if byte:
+            received=(received+byte)[-4:]
+            if received==b'LA\0\0':
+                return
+            if received.endswith((b'L',b'LA',b'LA\0')):
+                retry=time.monotonic()+0.5
+    raise RuntimeError('No boot receiver handshake')
+
+
 def direct(port, tx):
     import serial
     with serial.Serial(port,9600,timeout=0.15,write_timeout=2,exclusive=True) as link:
         link.reset_input_buffer()
-        for _ in range(80):
-            link.write(b'AMU1')
-            if link.read(4) == b'LA\0\0':
-                break
-        else:
-            raise RuntimeError('No boot receiver handshake')
+        handshake(link)
         for data,expected in tx:
             link.timeout = 45 if expected>=0x6000 else 3
             if link.write(data)!=len(data) or link.read(4)!=struct.pack('<2sH',b'LA',expected):

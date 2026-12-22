@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import lam01_uart as L
+from unittest.mock import Mock, patch
 
 MOCK = """
 set active 0
@@ -90,7 +91,27 @@ def simulate(tx, corrupt=False, bad_readback=False, cancel=False):
     else:
         assert not result.returncode and 'COMPLETE' in result.stdout.splitlines(),result.stdout[:500]
 
+def test_handshake():
+    for prefix in (b'',b'?',b'boot logs\r\n'):
+        link=Mock()
+        link.write.return_value=4
+        link.read.side_effect=[bytes([b]) for b in prefix+b'LA']+[b'',b'\0',b'\0']
+        with patch.object(L.time,'monotonic',side_effect=[i*.01 for i in range(50)]):
+            L.handshake(link)
+        link.write.assert_called_once_with(b'AMU1')
+    with patch.object(L.time,'monotonic',side_effect=[0,0,13]):
+        link.read.side_effect=[b'']
+        try:
+            L.handshake(link)
+        except RuntimeError as err:
+            assert 'handshake' in str(err)
+        else:
+            raise AssertionError("silent receiver")
+    print('UART prefix, split handshake and silent receiver passed')
+
+
 if __name__=='__main__':
+    test_handshake()
     simulate(list(L.transactions(None,False)),cancel=True)
     simulate(list(L.transactions(None,False)),True)
     simulate(list(L.transactions(None,False)),bad_readback=True)
