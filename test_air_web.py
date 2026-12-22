@@ -26,6 +26,7 @@ class WebTests(unittest.TestCase):
             history.rows.append((985, 0, 965, 0.0, None, 16))
             self.assertEqual(history.home_assistant(), offline)
             history.connected = True
+            history.last_poll = time.monotonic()
             expected = dict(online=True, time=985, pm25=0, co2=965,
                             hcho=0.0, pm1=None, pm10=16)
             self.assertEqual(history.home_assistant(), expected)
@@ -34,6 +35,22 @@ class WebTests(unittest.TestCase):
                 history.rows.append((timestamp, 12, 901, .03, 10, 15))
                 self.assertEqual(history.home_assistant(), offline)
                 self.assertFalse(history.snapshot(0)['online'])
+
+    def test_stalled_poll_after_rollback(self):
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch("air_web.time.time") as clock,
+              patch("air_web.time.monotonic") as tick):
+            clock.return_value, tick.return_value = 1000, 100
+            path = Path(tmp)/"test.sqlite"
+            h = web.History(path)
+            with sqlite3.connect(path) as db:
+                h._record(db, (1000, *web.decode(reply())))
+                for wall, elapsed, online in [(1000, 100, True), (970, 101, False), (1000, 131, False)]:
+                    clock.return_value, tick.return_value = wall, elapsed
+                    self.assertEqual(h.home_assistant()["online"], online)
+                    self.assertEqual(h.snapshot(0)["online"], online)
+                h._record(db, (1000, *web.decode(reply())))
+                self.assertTrue(h.home_assistant()["online"])
 
     def test_wire(self):
         self.assertEqual(web.packet(2, bytes(12)).hex(), '1800a5a55a5abbc002000c000000' + '00'*12)
@@ -161,6 +178,7 @@ class WebTests(unittest.TestCase):
             self.assertIsNone(history.snapshot(0)['current'])
             self.assertEqual(len(history.snapshot(0)['rows']), 2)
             history.connected = True
+            history.last_poll = time.monotonic()
             self.assertEqual(history.snapshot(0)['current']['pm25'], 14)
             self.assertEqual(len(history.snapshot(now-5)['rows']), 1)
             with patch('air_web.time.time', return_value=now+20):

@@ -70,6 +70,7 @@ class History:
         self.path = path
         self.lock = threading.Lock()
         self.connected = False
+        self.last_poll = None
         self.revision = time.time_ns()
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS samples (t INTEGER PRIMARY KEY, pm25, co2, hcho, pm1, pm10)")
@@ -106,6 +107,7 @@ class History:
             while self.rows and self.rows[0][0] < now - DAY:
                 self.rows.popleft()
             self.rows.append(row)
+            self.last_poll = tick
             self.connected = True
         try:
             with db:
@@ -145,7 +147,8 @@ class History:
     def _fresh_row(self, now):
         """Caller holds self.lock. Never present a restored or stale row as live."""
         latest = self.rows[-1] if self.rows else None
-        if self.connected and latest and 0 <= now - latest[0] <= 15:
+        if (self.connected and latest and 0 <= now - latest[0] <= 15
+                and self.last_poll is not None and 0 <= time.monotonic() - self.last_poll <= 15):
             return latest
         return None
 

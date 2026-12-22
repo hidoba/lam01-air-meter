@@ -126,18 +126,19 @@ void add(Screen*s,Sample q){
         unsigned elapsed=q.clock-prev.clock;
         if(!s->fullclock){
             // Stock HH:MM packets. Calibrate only on complete minutes.
+            s->missed=s->stale?s->missed+1:0;
             if(s->stale){
-                // Don't infer a minute change from a single missing response.
-                // On consecutive misses catch up to the predicted time.
+                // A miss within a minute does not invalidate its confirmed
+                // start. Allow a few late polls before predicting a rollover.
                 unsigned offset=s->polls*60/s->rate;
-                if(s->aligned!=2&&offset>=60)offset=59;
+                if(s->missed<=2&&offset>=60)offset=59;
                 elapsed=offset-prev.clock%60;
                 q.clock=(s->minute+offset)%86400;
                 if(offset>=60){
                     s->minute=q.clock-q.clock%60;
                     s->polls-=s->rate;
+                    s->aligned=2;
                 }
-                s->aligned=2;
             }else if(s->aligned==2&&(q.clock+60)%86400==s->minute){
                 // Repeated misses predicted an early rollover. Continue on
                 // the estimated timeline until the radio confirms the minute.
@@ -148,6 +149,9 @@ void add(Screen*s,Sample q){
                 if(next&&s->aligned==1&&s->polls>=10&&s->polls<=60)s->rate=s->polls;
                 s->aligned=1;s->polls=0;s->minute=q.clock;
             }else{
+                // A valid reply confirms the predicted minute. Re-anchor
+                // on the next observed boundary before calibrating again.
+                if(s->aligned==2)s->aligned=3;
                 unsigned offset=min(59,s->polls*60/s->rate);
                 q.clock=s->minute+offset;
                 elapsed=s->polls>=60?1:q.clock-prev.clock;

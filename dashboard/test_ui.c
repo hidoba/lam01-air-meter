@@ -175,6 +175,21 @@ static void check_cadence(void){
     q.clock=180;add(&s,q);
     assert(s.count==122&&s.ring[120].v[PM]==MISS&&s.ring[121].v[PM]==12);
     for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
+    // Periodic missed replies cannot accumulate drift over many minutes.
+    for(int rate=23;rate<=30;rate++){
+        init(&s);s.clock_fixed=1;
+        s.stale=0;q.clock=0;add(&s,q);
+        for(unsigned m=1;m<=90;m++){
+            for(int i=0;i<rate;i++){
+                s.stale=i==1||i==rate-1;
+                q.clock=m*60;q.v[PM]=s.stale?MISS:12;
+                add(&s,q);
+                if(!i)assert(s.count==2+(m-1)*60);
+            }
+        }
+        assert(s.rate==(unsigned)rate);
+        for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==58+n);
+    }
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;
