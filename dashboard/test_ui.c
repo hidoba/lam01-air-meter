@@ -165,6 +165,13 @@ static void check_cadence(void){
         q.clock=(q.clock+60)%86400;add(&s,q);
         assert(s.count==4&&s.ring[4].clock==q.clock);
         for(unsigned n=1;n<4;n++)assert((s.ring[n].clock+1)%86400==s.ring[n+1].clock);
+        init(&s);s.clock_fixed=1;
+        q.clock=midnight?86340:45240;
+        add(&s,q);s.stale=1;q.v[PM]=MISS;add(&s,q);
+        s.stale=0;q.v[PM]=10;q.clock=(q.clock+60)%86400;add(&s,q);
+        assert(s.count==5&&s.ring[5].clock==q.clock&&s.ring[2].v[PM]==MISS);
+        assert((s.ring[4].clock+1)%86400==s.ring[5].clock);
+        for(unsigned n=1;n<4;n++)assert((s.ring[n].clock+1)%86400==s.ring[n+1].clock);
     }
     init(&s);s.clock_fixed=1;q.clock=86340;
     add(&s,q);

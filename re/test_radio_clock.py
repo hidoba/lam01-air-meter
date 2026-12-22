@@ -27,12 +27,12 @@ def check():
         cpu.u.mem_write(0x40002808, struct.pack('<II', 0x20, 0x40))
         assert deliver(cpu, clock(datetime.datetime(2026, 12, 21, 18, 42, 37))) == 3
         cpu.call(0x529c)
-        cet = image.startswith('uart/') and cpu.u.mem_read(0x40002802, 1)[0] == 0x11
+        cet = image.startswith('uart/') and os.environ.get('WT1_CET') == '1'
         before = struct.pack('<II', 0x114237 if cet else 0x184237, 0x263221)
-        assert cpu.u.mem_read(0x40002800, 8) == before
+        assert cpu.u.mem_read(0x40002800, 8) == before, "RTC mismatch. Check WT1_CET against the intended bridge build."
         assert deliver(cpu, offline) == 0
         cpu.call(0x529c)
-        assert cpu.u.mem_read(0x40002800, 8) == before
+        assert cpu.u.mem_read(0x40002800, 8) == before, "RTC mismatch. Check WT1_CET against the intended bridge build."
         leap = clock(datetime.datetime(2028, 2, 29, 23, 59, 59))
         for index, value in [(0, 0), (1, 0), (2, 60), (3, 60), (4, 24),
                              (5, 0), (6, 0), (6, 30), (7, 0), (7, 13), (0, 0xeb)]:
