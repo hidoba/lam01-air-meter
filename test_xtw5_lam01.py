@@ -128,7 +128,7 @@ class TestAdapter(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "--confirm"):
                 tool.run("install", uart=True, confirm=tool.digest(original))
             with patch.object(tool, "seed", return_value=original):
-                with self.assertRaisesRegex(ValueError, "local rebuild"):
+                with self.assertRaisesRegex(ValueError, "archived rebuild"):
                     tool.run("install", uart=True, confirm=tool.digest(target))
         d=Adapter(self.new)
         with self.assertRaisesRegex(RuntimeError, "Preflight"):

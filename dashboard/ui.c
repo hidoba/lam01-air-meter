@@ -172,13 +172,12 @@ void add(Screen*s,Sample q){
                 s->aligned=1;s->polls=s->offset=0;s->minute=q.clock;
                 if(s->missed>2){
                     // The first reply can be well inside a new minute.
-                    // Keep the cadence estimate when it agrees with HH:MM.
-                    unsigned offset=(s->missed+1)*60/s->rate-elapsed;
-                    if(offset<60){
-                        elapsed+=offset;q.clock+=offset;
-                        // Estimated seconds do not count as observed polls.
-                        s->offset=offset;
-                    }
+                    // Clamp both ends to the observed minute. A late estimate
+                    // must not turn a gap into a full minute of held data.
+                    // Estimated seconds do not count as observed polls.
+                    unsigned estimate=(s->missed+1)*60/s->rate;
+                    s->offset=estimate>elapsed?min(59,estimate-elapsed):0;
+                    elapsed+=s->offset;q.clock+=s->offset;
                     s->aligned=2;
                 }
             }else{

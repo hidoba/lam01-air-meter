@@ -253,7 +253,9 @@ static void check_cadence(void){
         s.stale=1;q.v[PM]=q.v[CO2]=q.v[GAS]=MISS;
         for(int i=1;i<(slower?23:30)*5;i++)add(&s,q);
         s.stale=0;q.clock=43500;q.v[PM]=8;add(&s,q);
-        assert(s.count==last+300&&s.ring[last].v[PM]==17);
+        // Even at opposite cadence extremes, bound the result to the
+        // reported minute and keep the last known reading in its old slot.
+        assert(s.count==last+300+(slower?0:59)&&s.ring[last].v[PM]==17);
         for(unsigned n=last+1;n<s.count;n++)assert(s.ring[n].v[PM]==MISS);
     }
     init(&s);s.clock_fixed=1;
@@ -280,15 +282,18 @@ static void check_cadence(void){
     for(unsigned n=2;n<=s.count;n++)assert(s.ring[n].clock==s.ring[n-1].clock+1);
     q.clock++;add(&s,q);
     assert(s.count==1&&s.ring[1].clock==q.clock);
-    init(&s);s.clock_fixed=1;q.clock=43200;q.v[PM]=17;
-    for(int i=0;i<25;i++)add(&s,q);
-    s.stale=1;q.v[PM]=MISS;
-    for(int i=0;i<25;i++)add(&s,q);
-    s.stale=0;q.clock=43260;q.v[PM]=8;add(&s,q);
-    assert(s.ring[s.count].clock==43319);
-    q.clock=43320;add(&s,q);
-    for(unsigned n=s.count-60;n<s.count-1;n++)assert(s.ring[n].v[PM]==MISS);
-    assert(s.ring[s.count-1].v[PM]==8);
+    for(unsigned missed=24;missed<=28;missed++){
+        init(&s);s.clock_fixed=1;q.clock=43200;q.v[PM]=17;
+        for(int i=0;i<25;i++)add(&s,q);
+        s.stale=1;q.v[PM]=MISS;
+        for(unsigned i=0;i<missed;i++)add(&s,q);
+        s.stale=0;q.clock=43260;q.v[PM]=8;add(&s,q);
+        unsigned held=missed==24?3:1;
+        assert(s.ring[s.count].clock==43320-held);
+        q.clock=43320;add(&s,q);
+        for(unsigned n=s.count-60;n<s.count-held;n++)assert(s.ring[n].v[PM]==MISS);
+        for(unsigned n=s.count-held;n<s.count;n++)assert(s.ring[n].v[PM]==8);
+    }
     // A three-minute outage across midnight must not shift the last good poll.
     init(&s);s.clock_fixed=1;
     q.clock=86340;q.v[PM]=17;
