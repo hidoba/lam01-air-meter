@@ -21,7 +21,7 @@ const panels = [['PM2.5','µg/m³',5,15,0],['CO₂','ppm',800,1500,400],['HCHO',
     grade:v=>v==null?3:v<=low?0:(i===1?v<high:v<=high)?1:2};
 });
 let now=Date.now()/1000|0, online=false, rows=[], span=300, end=null, cursor=null, drag=null;
-let shown=[], start, stop, revision=null;
+let shown=[], start, stop, revision=null, serverDown=false, synced=false;
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h));
 // Use local wall time at each boundary, including both sides of a DST change.
 function* ticks(from,to,step){
@@ -122,8 +122,8 @@ function draw(){
   const selected=cursor==null?((online||end!=null)?shown.at(-1):null):
     shown[nearestIndex(cursor)];
   for(const p of panels)plot(p,selected);
-  $('#clock').textContent=time(now,true);
-  $('#status').textContent=online?'Connected':'Meter offline';
+  $('#clock').textContent=serverDown&&!synced?'--:--:--':time(now,true);
+  $('#status').textContent=serverDown?(synced?'Last sync':'Server offline'):online?'Connected':'Meter offline';
   $('#status').classList.toggle('ok',online);
   const day=date(selected?.[0]??stop).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
   $('#date').textContent=day+((end!=null||cursor!=null)&&selected?' · '+time(selected[0],true):'');
@@ -134,6 +134,7 @@ function draw(){
   ranges.forEach(btn=>btn.setAttribute('aria-pressed',+btn.value===span));
   $('#caption').textContent=cursor!=null?'Inspecting the nearest reading · Esc to resume':
     end!=null?(selected?'Historical reading · Esc to resume':'No readings in this window.'):
+    serverDown?'Server offline. Retrying automatically.':
     !online?'No live data. Retrying automatically.':
     !shown.length?'No readings in this window.':
     'Recorded since '+time(rows[0][0],true)+' · Select a point to inspect all charts';
@@ -214,7 +215,8 @@ async function refresh(){
         if(cursor!=null&&(cursor<rows[0][0]||cursor>end))cursor=null;
       }
     }
-  }catch{online=false}
+    synced=true;serverDown=false;
+  }catch{online=false;serverDown=true}
   draw();setTimeout(refresh,5000);
 }
 window.addEventListener('resize',draw);

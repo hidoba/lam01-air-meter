@@ -1,5 +1,6 @@
 #!/bin/bash
 set -eu
+umask 077
 source re/env.sh
 mkdir -p dashboard/build
 python3 dashboard/font.py

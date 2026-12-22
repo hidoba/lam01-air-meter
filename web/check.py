@@ -42,5 +42,11 @@ with sync_playwright() as pw:
             return [...ticks(noon-86400,noon,14400)].map(t=>time(t));
         }""", day)
         assert labels.count('00:00')==1 and all(int(t[:2])%4==0 for t in labels)
+    page.evaluate('''async ()=>{
+        window.fetch=async()=>{throw Error('offline')};
+        await refresh();
+    }''')
+    assert page.evaluate("$('#status').textContent==='Last sync' && $('#clock').textContent===time(10000,true)")
+    assert page.evaluate("$('#caption').textContent.includes('Server offline')")
     browser.close()
     print('Empty chart and round-trip drag passed')

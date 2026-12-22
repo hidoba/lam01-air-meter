@@ -1,5 +1,6 @@
 """Bundle the same firmware renderer as an offline, no-network comparison tool."""
 from pathlib import Path
+import tempfile
 import argparse,base64,json,math
 from collections import deque
 root=Path(__file__).resolve().parents[1]
@@ -28,4 +29,12 @@ for name in ['running','recovery','boot']:
         series.append([v if i-times[j]<2 else 65535 for j,v in enumerate(q)])
     sessions[name]=series
 tpl=(root/'dashboard/web.html').read_text()
-(root/'dashboard/preview.html').write_text(tpl.replace('WASM_BYTES',base64.b64encode((root/'dashboard/build/ui.wasm').read_bytes()).decode()).replace('CAPTURES',json.dumps(sessions)))
+preview=root/'dashboard/preview.html'
+html=tpl.replace('WASM_BYTES',base64.b64encode((root/'dashboard/build/ui.wasm').read_bytes()).decode()).replace('CAPTURES',json.dumps(sessions))
+# Create a fresh private inode even when the previous preview was public.
+with tempfile.TemporaryDirectory(dir=preview.parent) as tmp:
+    candidate=Path(tmp)/preview.name
+    with candidate.open('x',encoding='utf-8') as output:
+        candidate.chmod(0o600)
+        output.write(html)
+    candidate.replace(preview)
