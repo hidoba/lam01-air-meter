@@ -176,8 +176,13 @@ class History:
         else:
             self._record(db, row)
 
+    def _collector_db(self):
+        # A poll can attempt two writes. Leave the sampling interval available
+        # for the meter and retry locked transactions on the next pass.
+        return sqlite3.connect(self.path, timeout=0.1)
+
     def collect(self, meter):
-        db = sqlite3.connect(self.path)
+        db = self._collector_db()
         failures = 0
         while True:
             start = time.monotonic()

@@ -135,6 +135,28 @@ class WebTests(unittest.TestCase):
                     self.assertIsNone(h.unpinned)
                     self.assertEqual(len(web.History(path).snapshot(0)['rows']),int(not competing))
 
+    def test_collector_timeout_under_write_contention(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:
+            path=Path(tmp)/'history.sqlite'
+            h=web.History(path)
+            meter=web.Meter('192.0.2.1')
+            meter.mac=b'123456'
+            meter.read=lambda: web.decode(reply())
+            with h._collector_db() as db, sqlite3.connect(path) as other:
+                h._poll(db,meter)
+                other.execute("BEGIN IMMEDIATE")
+                for i in range(1,4):
+                    clock.return_value+=web.INTERVAL
+                    started=time.monotonic()
+                    h._poll(db,meter)
+                    self.assertLess(time.monotonic()-started,web.INTERVAL/2)
+                    self.assertEqual(len(h.pending),i)
+                other.rollback()
+                clock.return_value+=web.INTERVAL
+                h._poll(db,meter)
+                self.assertFalse(h.pending)
+            self.assertEqual([r[0] for r in web.History(path).snapshot(0)['rows']],list(range(1000,1021,5)))
+
     def test_pinned_poll_during_write_contention(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:
             path=Path(tmp)/'history.sqlite'
