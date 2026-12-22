@@ -115,7 +115,7 @@ class WebTests(unittest.TestCase):
 
     def test_first_poll_under_write_contention(self):
         for competing in (False,True):
-            with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000):
+            with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:
                 path=Path(tmp)/'history.sqlite'
                 h=web.History(path)
                 meter=web.Meter('192.0.2.1')
@@ -123,17 +123,21 @@ class WebTests(unittest.TestCase):
                 meter.read=lambda: web.decode(reply())
                 with sqlite3.connect(path,timeout=0) as db, sqlite3.connect(path) as other:
                     other.execute("BEGIN IMMEDIATE")
-                    with self.assertRaises(sqlite3.OperationalError):
+                    for i in range(4):
+                        clock.return_value=1000+i*web.INTERVAL
                         h._poll(db,meter)
-                    self.assertFalse(h.rows)
+                        self.assertEqual(len(h.unpinned),i+1)
+                        self.assertFalse(h.rows)
+                        self.assertFalse(h.home_assistant()['online'])
                     if competing:
                         other.execute("INSERT INTO identity VALUES(1,?)",(b'654321',))
                     other.commit()
                     with patch.object(meter,'read',side_effect=TimeoutError):
                         with self.assertRaises(ValueError if competing else TimeoutError):
                             h._poll(db,meter)
-                    self.assertIsNone(h.unpinned)
-                    self.assertEqual(len(web.History(path).snapshot(0)['rows']),int(not competing))
+                    self.assertFalse(h.unpinned)
+                    self.assertEqual([r[0] for r in web.History(path).snapshot(0)['rows']],
+                                     [] if competing else [1000,1005,1010,1015])
 
     def test_collector_timeout_under_write_contention(self):
         with tempfile.TemporaryDirectory() as tmp, patch('air_web.time.time',return_value=1000) as clock:

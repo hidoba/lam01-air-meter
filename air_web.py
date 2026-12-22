@@ -75,8 +75,8 @@ class History:
         self.last_poll = None
         # A single collector retries failed transactions in acquisition order.
         # Bound memory to one day of polls even if storage stays unavailable.
-        self.unpinned = None
         self.pending = collections.deque(maxlen=DAY // INTERVAL + 1)
+        self.unpinned = collections.deque(maxlen=self.pending.maxlen)
         self.revision = time.time_ns()
         with sqlite3.connect(path) as db:
             db.execute("CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK(id=1), mac BLOB NOT NULL)")
@@ -121,7 +121,8 @@ class History:
         if len(self.pending) == self.pending.maxlen:
             print("Storage backlog full. Dropping oldest unsaved reading.", flush=True)
         self.pending.append(row)
-        self._flush(db, fresh_tick=tick if acquired is None else None)
+        if acquired is None:
+            self._flush(db, fresh_tick=tick)
 
     def _flush(self, db, fresh_tick=None):
         if not self.pending:
@@ -148,33 +149,45 @@ class History:
             print("Could not save reading. Check local storage.", flush=True)
 
     def _pin(self, db):
-        # Do not publish a first reading until the transaction confirms its
-        # identity. A lock keeps the (MAC, sample) pair for the next poll.
-        mac, row, acquired = self.unpinned
-        with db:
-            db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (mac,))
-            saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
-        self.unpinned = None
+        # Never publish readings before the database confirms their MAC.
+        mac = self.unpinned[0][0]
+        try:
+            with db:
+                db.execute("INSERT OR IGNORE INTO identity VALUES(1,?)", (mac,))
+                saved = db.execute("SELECT mac FROM identity WHERE id=1").fetchone()
+        except sqlite3.Error:
+            if len(self.unpinned) == 1:
+                print("Awaiting storage to confirm meter identity.", flush=True)
+            return
         self.identity = saved[0]
         if self.identity != mac:
+            self.unpinned.clear()
             raise ValueError("Meter identity changed")
-        self._record(db, row, acquired)
+        while self.unpinned:
+            _, row, acquired = self.unpinned.popleft()
+            self._record(db, row, acquired)
+        self._flush(db)
 
     def _poll(self, db, meter):
         # Retry storage even when the next network request fails.
         self._flush(db)
-        if self.unpinned is not None:
+        if self.unpinned:
             self._pin(db)
-        # A confirmed pin is immutable. A locked database must not block
-        # acquisition or force the radio through network reconnect backoff.
-        if self.identity is not None and meter.mac != self.identity:
+        # Keep collecting from the same device during first-use contention.
+        expected = self.unpinned[0][0] if self.unpinned else self.identity
+        if expected is not None and meter.mac != expected:
             meter.device = None
-            meter.mac = self.identity
+            meter.mac = expected
         values = meter.read()
         row = (int(time.time()), *values)
         if self.identity is None:
-            self.unpinned = (bytes(meter.mac), row, time.monotonic())
-            self._pin(db)
+            if expected is not None and bytes(meter.mac) != expected:
+                raise ValueError("Meter identity changed")
+            if len(self.unpinned) == self.unpinned.maxlen:
+                print("Identity backlog full. Dropping oldest unconfirmed reading.", flush=True)
+            self.unpinned.append((bytes(meter.mac), row, time.monotonic()))
+            if expected is None:
+                self._pin(db)
         elif self.identity != bytes(meter.mac):
             raise ValueError("Meter identity changed")
         else:
