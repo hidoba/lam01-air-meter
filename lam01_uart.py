@@ -202,9 +202,11 @@ def script(tx):
         else:
             word=struct.unpack_from('<I',image,pos)[0]
             text+=f'check_word {0x8000000+pos:#x} 32 {word:#x}\n'
-    text+='wait_boot\n'
-    for data,expected in tx:
+    for index,(data,expected) in enumerate(tx):
         words = struct.unpack('<%dI'%((len(data)+3)//4), data+bytes(-len(data)%4))
+        if index==0:
+            text+='wait_boot {%s}\n'%' '.join(hex(v) for v in words)
+            words=()
         text += 'send_frame %d {%s} 0x%08x\n'%(len(data),' '.join(hex(v) for v in words),expected<<16|0x414c)
     return text+'echo LAM01_UART_OK\n'
 

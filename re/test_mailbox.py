@@ -14,6 +14,7 @@ proc lam01.bus {op addr width args} {
     if {$op eq "read_memory"} {
         if {$addr < 0x20000000} {return $image($addr)}
         if {$addr == 0x200000d9} {return 0}
+        if {$addr == 0x20002024} {return $pending}
         if {$addr == 0x20002000} {return 0x31424d41}
         if {$addr == 0x20002008} {return $active}
         if {$addr == 0x2000200c} {return 0}
@@ -23,11 +24,13 @@ proc lam01.bus {op addr width args} {
     if {$op ne "write_memory" || $width != 32} {error "unexpected operation"}
     set data [lindex $args 0]
     if {$addr == 0x20002004 && $data == 0x31414d41} {
+        if {$pending ne [lindex [lindex $frames 0] 1]} {error "first frame missing"}
         set active 2
         set reply 0x414c
     } elseif {$addr == 0x20002010 && $data == 0} {
         set reply 0
     } elseif {$addr == 0x20002024} {
+        if {$idx==0 && $active!=0} {error "first frame staged late"}
         set pending $data
     } elseif {$addr == 0x2000200c} {
         set spec [lindex $frames $idx]
@@ -38,9 +41,11 @@ proc lam01.bus {op addr width args} {
 }
 """
 
-def simulate(tx, corrupt=False):
+def simulate(tx, corrupt=False, bad_readback=False):
     image=L.MCU.read_bytes()
     text=MOCK
+    if bad_readback:
+        text=text.replace('return $pending','return [lreplace $pending 0 0 0x1234]')
     for pos in [*L.HOOKS,*range(0x7000,0x7800,4)]:
         width=2 if pos in L.HOOKS else 4
         for offset in range(pos,pos+4,width):
@@ -69,13 +74,16 @@ def simulate(tx, corrupt=False):
         f.write_text(text)
         result=subprocess.run(cmd,cwd=folder,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                               timeout=30,text=True)
-    if corrupt:
+    if bad_readback:
+        assert 'Armed.' not in result.stdout and 'initial frame readback failed' in result.stdout,result.stdout[:500]
+    elif corrupt:
         assert 'Armed.' not in result.stdout and 'installed bridge differs' in result.stdout,result.stdout[:500]
     else:
         assert not result.returncode and 'COMPLETE' in result.stdout.splitlines(),result.stdout[:500]
 
 if __name__=='__main__':
     simulate(list(L.transactions(None,False)),True)
+    simulate(list(L.transactions(None,False)),bad_readback=True)
     simulate(list(L.transactions(None,False)))
     simulate(list(L.transactions(bytes(range(256))*288+bytes(96),False)))
-    print('Mailbox script passed bridge mismatch, probe and 289-frame transfer')
+    print('Mailbox script passed bridge mismatch, first frame mismatch, probe and 289-frame transfer')
